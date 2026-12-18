@@ -1,0 +1,16 @@
+import { vi } from "vitest";
+import { type Commands } from "./ipc";
+export const mockCommands = {
+  preferences: vi.fn<Commands["preferences"]>(async (language) => ({
+    language,
+    scheme: "system",
+    date: "medium",
+    time: "24",
+  })),
+  save: vi.fn<Commands["save"]>(async () => {}),
+  version: async () => "0.1.0",
+  probe: vi.fn<Commands["probe"]>(async (id, send) => {
+    send({ id, percent: 100 });
+  }),
+  cancel: vi.fn<Commands["cancel"]>(async () => {}),
+} satisfies Commands;

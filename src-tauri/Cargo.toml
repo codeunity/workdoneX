@@ -1,0 +1,25 @@
+[package]
+name = "workdonex"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "=2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.0", features = [] }
+workdonex-core = { path = "../crates/core" }
+serde = { version = "1", features = ["derive"] }
+specta = { version = "=2.0.0-rc.29", features = ["derive"] }
+tauri-specta = { version = "=2.0.0-rc.30", features = ["typescript"] }
+
+serde_json = { version = "1", optional = true }
+tauri-plugin-updater = { version = "=2.14.1", optional = true }
+
+[features]
+release-proof = ["dep:tauri-plugin-updater", "dep:serde_json"]
+
+[dev-dependencies]
+specta-typescript = "=0.0.16"

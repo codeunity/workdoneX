@@ -1,0 +1,1 @@
+{ "ignorePatterns": ["src-tauri/gen/**", "target/**", "dist/**", "**/bindings.ts"] }

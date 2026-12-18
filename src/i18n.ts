@@ -1,0 +1,78 @@
+import i18n from "i18next";
+import { initReactI18next } from "react-i18next";
+
+import { errors } from "./errors";
+const en = {
+  dates: "Quick dates",
+  today: "Today",
+  yesterday: "Yesterday",
+  week: "This week",
+  lastWeek: "Last week",
+  month: "This month",
+  lastMonth: "Last month",
+  review: "Work review",
+  empty: "No work in this scope",
+  settings: "Settings",
+  close: "Close",
+  general: "General",
+  appearance: "Appearance",
+  about: "About",
+  preferences: "Preferences",
+  region: "Language & region",
+  language: "Language",
+  scheme: "Color scheme",
+  light: "Light",
+  dark: "Dark",
+  system: "System",
+  date: "Date format",
+  time: "Time format",
+  search: "Search",
+  none: "No matching settings",
+  errors: { ...errors.en, unknown: "Something went wrong." },
+  probe: {
+    start: "Test connection",
+    cancel: "Cancel",
+    done: "Completed",
+  },
+};
+const de: typeof en = {
+  dates: "Schnellauswahl",
+  today: "Heute",
+  yesterday: "Gestern",
+  week: "Diese Woche",
+  lastWeek: "Letzte Woche",
+  month: "Dieser Monat",
+  lastMonth: "Letzter Monat",
+  review: "Arbeitsübersicht",
+  empty: "Keine Arbeit in dieser Auswahl",
+  settings: "Einstellungen",
+  close: "Schließen",
+  general: "Allgemein",
+  appearance: "Darstellung",
+  about: "Über",
+  preferences: "Voreinstellungen",
+  region: "Sprache & Region",
+  language: "Sprache",
+  scheme: "Farbschema",
+  light: "Hell",
+  dark: "Dunkel",
+  system: "System",
+  date: "Datumsformat",
+  time: "Zeitformat",
+  search: "Suchen",
+  none: "Keine passenden Einstellungen",
+  errors: { ...errors.de, unknown: "Ein Fehler ist aufgetreten." },
+  probe: {
+    start: "Verbindung testen",
+    cancel: "Abbrechen",
+    done: "Abgeschlossen",
+  },
+};
+export const language = navigator.language.startsWith("de") ? "de" : "en";
+void i18n.use(initReactI18next).init({
+  resources: { en: { translation: en }, de: { translation: de } },
+  lng: language,
+  fallbackLng: "en",
+  interpolation: { escapeValue: false },
+});
+export default i18n;

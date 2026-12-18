@@ -1,0 +1,10 @@
+{
+  "ignorePatterns": [
+    "docs/product.md",
+    "docs/architecture.md",
+    "src-tauri/gen/**",
+    "target/**",
+    "dist/**",
+    "**/bindings.ts"
+  ]
+}

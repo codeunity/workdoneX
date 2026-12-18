@@ -1,0 +1,29 @@
+import { Channel } from "@tauri-apps/api/core";
+import {
+  commands as wire,
+  type Progress,
+  type CommandError,
+  type Language,
+  type Preferences,
+} from "./bindings";
+
+function unwrap<T>(
+  result: { status: "ok"; data: T } | { status: "error"; error: CommandError },
+): T {
+  if (result.status === "error") throw result.error;
+  return result.data;
+}
+export const commands = {
+  preferences: async (systemLanguage: Language) => unwrap(await wire.preferences(systemLanguage)),
+  save: async (value: Preferences) => {
+    unwrap(await wire.savePreferences(value));
+  },
+  version: () => wire.appVersion(),
+  probe: async (id: string, receive: (event: Progress) => void) => {
+    const progress = new Channel<Progress>();
+    progress.onmessage = receive;
+    unwrap(await wire.runProbe(id, progress));
+  },
+  cancel: (id: string) => wire.cancel(id),
+};
+export type Commands = typeof commands;

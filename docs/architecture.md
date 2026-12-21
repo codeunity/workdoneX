@@ -150,12 +150,33 @@ tooling, no CI workflows.
 - Keycloak clients `workdonex-dev` / `workdonex-prod`, set up by Christoph (see "Keycloak setup" below).
 - Durations in hundredths of an hour (0.5 h = 50). Reserved and invoiced records are locked. Filter existing
   records to the current user (privileged users see others).
-- **Required change in time** — codeunity/time#431, non-breaking (new endpoint `timerecords.create-batch`;
-  `create-multiple` unchanged). Background (verified: `CreateTimeRecord.cs` saves per record, returns 204, no IDs): a new
-  batch endpoint with a client batch UUID and client record IDs; whole batch validated and inserted atomically;
-  unique per tenant + user + batch UUID; payload hash and ID mapping stored in the same transaction; identical
-  retry returns the original result, changed payload → 409. workdoneX persists the exact request before sending
-  and retries it unchanged.
+- **Posting** — codeunity/time#431, merged 2026-12-21 in time#432 (`timerecords.create-multiple` stays unchanged):
+  - `POST /api/timerecords.create`, **one record per request**, idempotent by a client-generated
+    `idempotencyKey` (uuid). Request: `{ idempotencyKey, date, projectId, duration, description, onSite }`, all
+    required. Records are independent; no all-or-none, no batch.
+  - First call and every repeat → `200 { idempotencyKey, id }`. The `id` is a receipt of the creation, not a
+    promise the record still exists. Same key + same content returns the original `id`, also after the record was
+    edited, moved or deleted in time (it doesn't come back), after its project was deleted, or after access was
+    lost, as long as it's the same active account. Same key + different content → `409` (client bug: stop and
+    show it).
+  - A key belongs to one tenant, one user and the operation. Keys are kept without expiry for now and deleted with
+    their user or tenant; a later cleanup may use a long window (e.g. one year). Don't rely on retries older than
+    that. Repeats of the same key wait for the first attempt, so a resend during a slow first call gets its `id`.
+  - `timerecords.get` doesn't return the key. No reading first: resending the stored request is the
+    reconciliation.
+- **Submission rule in workdoneX:**
+  - One key per record. Persist the exact request (key + payload) and the account it belongs to before sending.
+    A submitted record is frozen; a different record gets a new key. Never reuse a key for another record; never
+    resend an unanswered record under a new key.
+  - Final answers: `200` (store `id` as receipt); `400`, `403`, `404`, `409` **only** as time's
+    `application/problem+json`, and `403` only without the no-access type `tag:codeunity.de,2026:time/no-access`.
+  - Everything else is unclear: network errors, 5xx, 401, a no-access 403, any 4xx without time's problem body
+    (e.g. a time version without the endpoint). Sign in again if needed and resend the same request under the
+    same account. If it keeps failing, show it; never drop it.
+  - **Open for M5:** what the dialog shows after a `409` or a partial success; whether retries run automatically
+    or on user action; what happens to pending sends on account or environment switch. Pending sends never move
+    silently to another account (a deleted and recreated user with the same email is a different account) and
+    never become a new send.
 
 ## Distribution
 

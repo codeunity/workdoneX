@@ -210,8 +210,8 @@ Opens from a project heading, as a **dialog**. It never switches the main view.
 ## Known issue in codeunity time
 
 The time API creates records but returns no IDs and has no protection against a repeated request. After an
-interrupted post, workdoneX cannot tell safely what was created. Before posting is built, codeunity time
-needs a small change (return the created IDs, or accept a request ID to detect repeats).
+interrupted post, workdoneX cannot tell safely what was created. codeunity/time#431 adds a single-record create
+that is safe to repeat; posting is built on it.
 
 ## Next step
 

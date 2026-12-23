@@ -153,10 +153,11 @@ function release() {
   const before = draft();
   if (!before)
     gh("release", "create", tag, "--draft", "--target", commit, "--title", tag, "--notes", "");
-  // An old manifest must not survive an interrupted upload.
-  if (before?.some(({ name }) => name === "latest.json"))
-    gh("release", "delete-asset", tag, "latest.json", "--yes");
-  gh("release", "upload", tag, ...files, "--clobber");
+  // Remove old files first. An interrupted upload must not leave them next to new ones.
+  for (const { name } of before ?? [])
+    if (name === "latest.json" || name in target.files)
+      gh("release", "delete-asset", tag, name, "--yes");
+  gh("release", "upload", tag, ...files);
 
   const missingFiles = missing(version, draft() ?? []);
   if (missingFiles.length) {

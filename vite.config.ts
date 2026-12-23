@@ -7,7 +7,7 @@ export default defineConfig({
   // The commit date is the same on every machine that builds a release.
   define: {
     __COMMIT_DATE__: JSON.stringify(
-      execFileSync("git", ["log", "-1", "--format=%cI"], { encoding: "utf8" }).trim(),
+      execFileSync("git", ["log", "-1", "--format=%cs"], { encoding: "utf8" }).trim(),
     ),
   },
   server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**", "**/target/**"] } },

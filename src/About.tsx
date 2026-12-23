@@ -30,7 +30,7 @@ export function About({
 }: {
   api: Commands;
   update: ReturnType<typeof useUpdate>;
-  prefs: Preferences;
+  prefs: Pick<Preferences, "language" | "date">;
 }) {
   const { t } = useTranslation();
   const version = useQuery({
@@ -39,9 +39,11 @@ export function About({
     staleTime: Infinity,
     networkMode: "always",
   });
-  const date = new Intl.DateTimeFormat(prefs.language, { dateStyle: prefs.date }).format(
-    new Date(__COMMIT_DATE__),
-  );
+  // A calendar date without a time. UTC keeps the day the same everywhere.
+  const date = new Intl.DateTimeFormat(prefs.language, {
+    dateStyle: prefs.date,
+    timeZone: "UTC",
+  }).format(new Date(__COMMIT_DATE__));
   const status = check.isFetching
     ? t("update.checking")
     : check.isError

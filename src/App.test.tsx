@@ -123,6 +123,20 @@ it("reports a failed installation and lets the user try again", async () => {
   await waitFor(() => expect(installUpdate).toHaveBeenCalledTimes(2));
 });
 
+it("installs an update when the app cannot open its data", async () => {
+  const installUpdate = vi.fn(async () => {});
+  const user = open({
+    preferences: async () => {
+      throw { code: "storage" };
+    },
+    checkUpdate: async () => "0.2.0",
+    installUpdate,
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot access local data.");
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  await waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+});
+
 it("reports a failed check quietly and retries on request", async () => {
   const checkUpdate = vi.fn<Commands["checkUpdate"]>(async () => null);
   checkUpdate.mockRejectedValueOnce({ code: "update" });

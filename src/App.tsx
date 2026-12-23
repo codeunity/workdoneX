@@ -205,6 +205,8 @@ export function App({ api = commands }: { api?: Commands }) {
           <p className="mb-3 text-danger" role="alert">
             {t("errors." + errorCode(query.error))}
           </p>
+          {/* An update may be the only way to repair this. */}
+          <About api={api} update={appUpdate} prefs={{ language, date: "medium" }} />
         </section>
       </main>
     );

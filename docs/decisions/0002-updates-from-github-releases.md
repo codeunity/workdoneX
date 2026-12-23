@@ -17,4 +17,5 @@ or losing the key cuts off installed apps. The key does not replace code signing
 ## Revisit
 
 Revisit when releases move or code signing is added. To change the key or the address, first publish an
-update that contains the new value and is signed with the old key.
+update that contains the new value and is signed with the old key. When the key changes,
+`scripts/release.mjs` must check that one release against the old public key.

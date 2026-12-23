@@ -37,6 +37,7 @@ export function About({
     queryKey: ["version"],
     queryFn: () => api.version(),
     staleTime: Infinity,
+    networkMode: "always",
   });
   const date = new Intl.DateTimeFormat(prefs.language, { dateStyle: prefs.date }).format(
     new Date(__COMMIT_DATE__),

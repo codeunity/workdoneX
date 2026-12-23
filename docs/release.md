@@ -12,8 +12,9 @@ update again. If it leaks, someone else can sign updates.
 1. Run `npx tauri signer generate -w ~/.tauri/workdonex.key` and choose a password.
 2. Copy the content of `~/.tauri/workdonex.key.pub` to `plugins.updater.pubkey` in
    `src-tauri/tauri.conf.json` and commit it.
-3. Store both files and the password in the password manager. Copy both files to `~/.tauri` on the
-   second build machine. Never commit the private key.
+3. Store both files and the password in the password manager. Copy `workdonex.key` to `~/.tauri` on the
+   second build machine. Copy the file itself, because an added line break makes it unusable. Never
+   commit the private key.
 
 The repository must be public. Otherwise the app cannot read the releases.
 
@@ -22,9 +23,10 @@ The repository must be public. Otherwise the app cannot read the releases.
 Use an Apple Silicon Mac and a Windows x64 machine with the `gh` CLI signed in.
 
 1. Raise the version in package.json, run `npm run sync-version` and merge to main.
-2. Run `npm run release` on the current main on both machines, one after the other. It asks for the key
+2. On both machines, one after the other, check out the current main without local changes or untracked
+   files. Run `npm ci`, then `npm run release`. It asks for the key
    password, unless `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is set. Each run uploads to the same draft release.
-   The second one adds `latest.json`.
+   The second one adds `latest.json` when all files are there. If a run fails, run it again.
    On the Mac, allow the terminal to control Finder when asked. It lays out the DMG window.
 3. Publish the draft on GitHub as a normal release, not as a pre-release. Apps see the update from now on.
 

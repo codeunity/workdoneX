@@ -12,6 +12,7 @@
     "check": "node scripts/check.mjs",
     "sync-version": "node scripts/sync-version.mjs",
     "bindings": "node scripts/bindings.mjs",
+    "release": "node scripts/release.mjs",
     "release-proof": "node scripts/release-proof.mjs",
     "auth-spike": "node scripts/auth-spike.mjs"
   },

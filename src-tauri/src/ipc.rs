@@ -14,6 +14,7 @@ enum CommandError {
     Busy,
     Cancelled,
     Disconnected,
+    Update,
 }
 
 impl From<workdonex_core::Error> for CommandError {
@@ -27,6 +28,12 @@ impl From<workdonex_core::Error> for CommandError {
             Error::Cancelled => Self::Cancelled,
             Error::Disconnected => Self::Disconnected,
         }
+    }
+}
+
+impl From<tauri_plugin_updater::Error> for CommandError {
+    fn from(_: tauri_plugin_updater::Error) -> Self {
+        Self::Update
     }
 }
 
@@ -47,6 +54,32 @@ struct Progress {
 #[tauri::command]
 fn app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+async fn find_update(
+    app: &tauri::AppHandle,
+) -> tauri_plugin_updater::Result<Option<tauri_plugin_updater::Update>> {
+    use tauri_plugin_updater::UpdaterExt;
+    // Limits the check only. The download has no timeout.
+    app.updater_builder()
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?
+        .check()
+        .await
+}
+
+/// Returns the version of the available update.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    Ok(find_update(&app).await?.map(|update| update.version))
+}
+
+/// Restarts the app when it succeeds.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), CommandError> {
+    let update = find_update(&app).await?.ok_or(CommandError::Update)?;
+    update.download_and_install(|_, _| {}, || {}).await?;
+    app.restart()
 }
 
 #[tauri::command]
@@ -96,6 +129,8 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
         .commands(tauri_specta::collect_commands![
             app_version,
+            check_update,
+            install_update,
             run_probe,
             cancel,
             preferences,

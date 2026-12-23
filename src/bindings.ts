@@ -7,6 +7,10 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	appVersion: (options?: InvokeOptions) => __TAURI_INVOKE<string>("app_version", undefined, options),
+	/** Returns the version of the available update. */
+	checkUpdate: (options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("check_update", undefined, options)),
+	/** Restarts the app when it succeeds. */
+	installUpdate: (options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("install_update", undefined, options)),
 	runProbe: (id: string, progress: Channel<Progress>, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("run_probe", { id, progress }, options)),
 	cancel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel", { id }, options),
 	preferences: (systemLanguage: Language, options?: InvokeOptions) => typedError<Preferences, CommandError>(__TAURI_INVOKE("preferences", { systemLanguage }, options)),
@@ -50,7 +54,7 @@ export const tauriEvents = {
 };
 
 /* Types */
-export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" };
+export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "update" };
 
 export type DateFormat = "medium" | "short";
 

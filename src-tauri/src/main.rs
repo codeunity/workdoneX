@@ -6,6 +6,7 @@ mod proof;
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             use tauri::Manager;
             // Keep the window available to explain startup failures in the user's language.
@@ -19,7 +20,7 @@ fn main() {
                 });
             app.manage(ipc::Storage(stores));
             #[cfg(feature = "release-proof")]
-            proof::setup(app)?;
+            proof::setup(app);
             Ok(())
         })
         .manage(workdonex_core::operations::Operations::default())

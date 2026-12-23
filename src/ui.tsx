@@ -10,6 +10,7 @@ const paths = {
   appearance:
     "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
   about: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 12v4m0-8v.3",
+  update: "M12 4v11m-5-5 5 5 5-5M5 20h14",
   close: "M6 6l12 12M18 6 6 18",
   calendar,
   week: calendar + "M7 15h10",
@@ -56,27 +57,43 @@ export function NavButton({
     </Button>
   );
 }
-export function SettingsDialog({ children }: { children: ReactNode }) {
+export function SettingsDialog({
+  update,
+  children,
+}: {
+  update?: string | null;
+  children: (page: "general" | "about") => ReactNode;
+}) {
   const { t } = useTranslation();
   return (
-    <Dialog.Root>
-      <Dialog.Trigger className={navStyle}>
-        <Icon name="general" />
-        {t("settings")}
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 bg-overlay" />
-        <Dialog.Popup className="fixed inset-0 m-auto h-[min(740px,90vh)] w-[min(1120px,94vw)] overflow-hidden rounded-[15px] border border-edge bg-dialog shadow-panel">
-          <Dialog.Title className="sr-only">{t("settings")}</Dialog.Title>
-          {children}
-          <Dialog.Close
-            aria-label={t("close")}
-            className="absolute right-3 top-3 grid size-8 place-items-center rounded-[7px] hover:bg-tint"
-          >
-            <Icon name="close" />
-          </Dialog.Close>
-        </Dialog.Popup>
-      </Dialog.Portal>
+    <Dialog.Root<"general" | "about">>
+      {({ payload = "general" }) => (
+        <>
+          {update && (
+            <Dialog.Trigger payload="about" className={navStyle}>
+              <Icon name="update" />
+              {t("update.available", { version: update })}
+            </Dialog.Trigger>
+          )}
+          <Dialog.Trigger payload="general" className={navStyle}>
+            <Icon name="general" />
+            {t("settings")}
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Backdrop className="fixed inset-0 bg-overlay" />
+            <Dialog.Popup className="fixed inset-0 m-auto h-[min(740px,90vh)] w-[min(1120px,94vw)] overflow-hidden rounded-[15px] border border-edge bg-dialog shadow-panel">
+              <Dialog.Title className="sr-only">{t("settings")}</Dialog.Title>
+              {children(payload)}
+              <Dialog.Close
+                aria-label={t("close")}
+                className="absolute right-3 top-3 grid size-8 place-items-center rounded-[7px] hover:bg-tint"
+              >
+                <Icon name="close" />
+              </Dialog.Close>
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </>
+      )}
     </Dialog.Root>
   );
 }

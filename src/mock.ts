@@ -9,6 +9,8 @@ export const mockCommands = {
   })),
   save: vi.fn<Commands["save"]>(async () => {}),
   version: async () => "0.1.0",
+  checkUpdate: vi.fn<Commands["checkUpdate"]>(async () => null),
+  installUpdate: vi.fn<Commands["installUpdate"]>(async () => {}),
   probe: vi.fn<Commands["probe"]>(async (id, send) => {
     send({ id, percent: 100 });
   }),

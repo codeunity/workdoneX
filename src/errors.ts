@@ -10,6 +10,7 @@ export const errors = {
     newerDatabase: "This database requires a newer version of workdoneX.",
     storage: "Cannot access local data.",
     invalidInput: "Invalid input.",
+    update: "The update failed.",
   },
   de: {
     busy: "Eine Ressource ist belegt. Bitte erneut versuchen.",
@@ -18,6 +19,7 @@ export const errors = {
     newerDatabase: "Diese Datenbank erfordert eine neuere Version von workdoneX.",
     storage: "Kein Zugriff auf lokale Daten.",
     invalidInput: "Ungültige Eingabe.",
+    update: "Das Update ist fehlgeschlagen.",
   },
 } satisfies Record<"en" | "de", Record<Code, string>>;
 

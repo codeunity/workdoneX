@@ -1,4 +1,4 @@
-// Local M0 rehearsal only. No signing material or HTTP updater in normal builds.
+// Local rehearsal with a disposable key and a loopback server.
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
 import {
@@ -48,7 +48,6 @@ try {
           pubkey,
           endpoints: [base + "/latest.json"],
           dangerousInsecureTransportProtocol: true,
-          windows: { installMode: "quiet" },
         },
       },
     };

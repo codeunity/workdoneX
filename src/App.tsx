@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import logo from "../src-tauri/logo.svg";
 import i18n, { language } from "./i18n";
 import { Icon, NavButton, SettingsDialog } from "./ui";
 import { commands, type Commands } from "./ipc";
@@ -212,7 +213,7 @@ export function App({ api = commands }: { api?: Commands }) {
     <div className="grid h-screen grid-cols-[218px_1fr] max-[1050px]:grid-cols-[184px_1fr]">
       <aside className="flex flex-col overflow-auto border-r border-line bg-sidebar px-3 pb-3.5">
         <div className="mx-[9px] mb-4 flex h-14 shrink-0 items-center gap-[9px] text-[17px] font-[650] tracking-[-0.6px]">
-          <Icon name="logo" />
+          <img src={logo} alt="" draggable={false} className="size-[26px] shrink-0" />
           workdoneX
         </div>
         <small className="mx-2.5 mt-[7px] mb-1.5 text-xs text-muted">{t("dates")}</small>

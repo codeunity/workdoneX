@@ -1,1 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#2f6be0"/><path d="M7 8v7l5 5L25 7M7 15v4l5 5L25 11" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>workdoneX — Daybook · Hardcover</title>
+  <defs>
+    <path id="tile" d="M88 0h80c25 0 38 0 52 4.5A51 51 0 0 1 251.5 36c4.5 14 4.5 27 4.5 52v80c0 25 0 38-4.5 52a51 51 0 0 1-31.5 31.5c-14 4.5-27 4.5-52 4.5H88c-25 0-38 0-52-4.5A51 51 0 0 1 4.5 220C0 206 0 193 0 168V88c0-25 0-38 4.5-52A51 51 0 0 1 36 4.5C50 0 63 0 88 0Z"/>
+    <clipPath id="bounds"><use xlink:href="#tile"/></clipPath>
+    <path id="board" d="M0 0h256v158q0 42-41 42H47Q9 200 4 225H0Z"/>
+    <linearGradient id="emerald" x1=".18" y1="0" x2=".58" y2="1">
+      <stop offset="0" stop-color="#20c78e"/>
+      <stop offset=".42" stop-color="#069971"/>
+      <stop offset="1" stop-color="#005747"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx=".24" cy="-.05" r=".83">
+      <stop offset="0" stop-color="#7ff5d7" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#8bf9da" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="spine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000e0c" stop-opacity=".42"/>
+      <stop offset=".19" stop-color="#001e1b" stop-opacity="0"/>
+      <stop offset=".47" stop-color="#bcfff7" stop-opacity=".28"/>
+      <stop offset=".8" stop-color="#001c1a" stop-opacity=".14"/>
+      <stop offset=".92" stop-color="#001511" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#003128" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="lip" gradientUnits="userSpaceOnUse" x1="8" y1="0" x2="256" y2="0">
+      <stop offset="0" stop-color="#9dffdb" stop-opacity="0"/>
+      <stop offset=".22" stop-color="#a7ffd9" stop-opacity=".4"/>
+      <stop offset=".82" stop-color="#84ffd0" stop-opacity=".41"/>
+      <stop offset="1" stop-color="#84ffe1" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pages" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9b6946"/>
+      <stop offset=".11" stop-color="#d9b47e"/>
+      <stop offset=".27" stop-color="#fff1cb"/>
+      <stop offset=".8" stop-color="#fffae7"/>
+      <stop offset="1" stop-color="#e5c994"/>
+    </linearGradient>
+    <linearGradient id="binding" x1="0" y1=".45" x2="1" y2=".5">
+      <stop offset="0" stop-color="#522718" stop-opacity=".63"/>
+      <stop offset=".11" stop-color="#aa5933" stop-opacity=".1"/>
+      <stop offset=".35" stop-color="#fff4cc" stop-opacity="0"/>
+      <stop offset=".89" stop-color="#fff4cc" stop-opacity="0"/>
+      <stop offset="1" stop-color="#a35526" stop-opacity=".38"/>
+    </linearGradient>
+    <path id="paper" d="M47 206H249Q244 228 225 240H46C21 240 19 206 47 206Z"/>
+    <linearGradient id="silk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9a1f03"/>
+      <stop offset=".14" stop-color="#f4450b"/>
+      <stop offset=".37" stop-color="#ff7724"/>
+      <stop offset=".64" stop-color="#ff7221"/>
+      <stop offset="1" stop-color="#ff4812"/>
+    </linearGradient>
+    <linearGradient id="weave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#872002" stop-opacity=".22"/>
+      <stop offset=".06" stop-color="#ffe395" stop-opacity=".3"/>
+      <stop offset=".15" stop-color="#fff2ba" stop-opacity="0"/>
+      <stop offset=".73" stop-color="#ffb32b" stop-opacity=".04"/>
+      <stop offset=".94" stop-color="#dc3607" stop-opacity=".23"/>
+      <stop offset="1" stop-color="#8f1105" stop-opacity=".32"/>
+    </linearGradient>
+    <path id="bookmark" d="M0 205h39v48q0 4-3.5 2l-16-10.5L3.5 255Q0 257 0 253Z"/>
+    <filter id="cast" x="-60%" y="-50%" width="220%" height="210%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="2"/>
+    </filter>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".52"/>
+      <stop offset=".28" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset=".72" stop-color="#032921" stop-opacity="0"/>
+      <stop offset="1" stop-color="#001c1e" stop-opacity=".54"/>
+    </linearGradient>
+    <linearGradient id="foil" gradientUnits="userSpaceOnUse" x1="104" y1="32" x2="175" y2="179">
+      <stop offset="0" stop-color="#fff1bc"/>
+      <stop offset=".24" stop-color="#fff9de"/>
+      <stop offset=".53" stop-color="#ffde95"/>
+      <stop offset=".72" stop-color="#fff7cf"/>
+      <stop offset="1" stop-color="#ffc472"/>
+    </linearGradient>
+    <g id="history">
+      <path d="M81 91a61 61 0 1 1 17 54" fill="none" stroke-width="17" stroke-linecap="round"/>
+      <path d="M58 93q-5-7 4-7h38q9 0 4 7l-19 25q-4 5-8 0Z" stroke="none"/>
+      <path d="m119 101 17 18 32-35" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+    </g>
+    <filter id="imprint" x="-60%" y="-50%" width="220%" height="210%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="1.6"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#bounds)">
+    <path d="M0 0h256v256H0z" fill="#005445"/>
+    <path d="M0 0h256v256H0z" fill="#002b25" opacity=".34"/>
+    <use xlink:href="#paper" y="2" fill="#c6ffca" opacity=".26"/>
+    <use xlink:href="#paper" fill="url(#pages)"/>
+    <path d="M42 216h203M32 223h209M52 230h183" stroke="#ae7341" stroke-width=".8" opacity=".36"/>
+    <use xlink:href="#paper" fill="url(#binding)"/>
+    <use xlink:href="#bookmark" x="158" y="2" fill="#431701" opacity=".52" filter="url(#cast)"/>
+    <use xlink:href="#bookmark" x="155" fill="url(#silk)"/>
+    <use xlink:href="#bookmark" x="155" fill="url(#weave)"/>
+    <use xlink:href="#board" fill="#003d30" y="4"/>
+    <use xlink:href="#board" fill="url(#emerald)"/>
+    <use xlink:href="#board" fill="url(#sheen)"/>
+    <path d="M0 0h37v200.5Q8 203 4 225H0Z" fill="url(#spine)"/>
+    <path d="M37 0v199" stroke="#afffde" stroke-opacity=".23" stroke-width="2"/>
+    <path d="M8 216Q17 199 47 199h168q40 0 40-41" fill="none" stroke="url(#lip)" stroke-width="2"/>
+    <use xlink:href="#history" y="2" stroke="#00382c" fill="#00382c" opacity=".78" filter="url(#imprint)"/>
+    <use xlink:href="#history" y="1" stroke="#ab6637" fill="#ab6637"/>
+    <use xlink:href="#history" stroke="url(#foil)" fill="url(#foil)"/>
+    <use xlink:href="#tile" transform="translate(1 1) scale(.9921875)" fill="none" stroke="url(#rim)" stroke-width="2"/>
+  </g>
+</svg>

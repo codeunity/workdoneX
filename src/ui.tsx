@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 
 const calendar = "M3 5h18v16H3zM3 10h18M8 3v4m8-4v4";
 const paths = {
-  logo: "M3 5v8l5 5L21 5M3 12v5l5 5L21 9",
   general: "M3 6h4m4 0h10M3 18h10m4 0h4M7 3h4v6H7zM13 15h4v6h-4z",
   appearance:
     "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
@@ -19,7 +18,7 @@ const paths = {
 export function Icon({ name }: { name: keyof typeof paths }) {
   return (
     <svg
-      className={name === "logo" ? "size-[26px] shrink-0 text-accent" : "size-4 shrink-0"}
+      className="size-4 shrink-0"
       aria-hidden
       viewBox="0 0 24 24"
       fill="none"

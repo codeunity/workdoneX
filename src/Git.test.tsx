@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ComponentType } from "react";
 import { it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockCommands } from "./mock";
@@ -77,7 +77,7 @@ it("tracks the ticked repositories and the confirmed addresses", async () => {
   await click(user, "Add repositories");
   const app = await box(/app/);
   expect(app.checked).toBe(false);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add 0" }).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled).toBe(true);
   for (const name of [/app/, /api/, /docs/]) await user.click(await box(name));
   await click(user, "Next");
 
@@ -240,4 +240,127 @@ it("describes how long ago a day was", () => {
   expect(words("2025-12-20")).toBe("1 year ago");
   expect(words("2021-06-01")).toBe("5 years ago");
   expect(ago("2026-12-21", "de", now)).toBe("vor 3 Tagen");
+});
+
+async function openGitSettings(user: ReturnType<typeof userEvent.setup>) {
+  await click(user, "Settings");
+  await click(user, "Git");
+}
+
+it("marks missing repositories and removes them on request, also in German", async () => {
+  const { user, changeGitSetup } = open(
+    { repositories: ["/code/app", "/code/gone"], identities: ["anna@example.com"] },
+    {
+      preferences: async () => ({ language: "de", scheme: "system", date: "medium", time: "24" }),
+      repositoryProblems: async () => [{ path: "/code/gone", problem: "notFound" }],
+    },
+  );
+  await screen.findByText("2 Repositorys");
+  await click(user, "Einstellungen");
+  await click(user, "Git");
+  await screen.findByText("Nicht gefunden");
+  await click(user, "/code/gone entfernen");
+  await waitFor(() => expect(screen.queryByText("gone")).toBeNull());
+  screen.getByText("app");
+  expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({ untrack: ["/code/gone"] });
+  await click(user, "anna@example.com entfernen");
+  await waitFor(() => expect(screen.queryByText("anna@example.com")).toBeNull());
+  screen.getByRole("button", { name: "Repositorys hinzufügen" });
+});
+
+it("adds a suggested author and a typed address", async () => {
+  const { user, changeGitSetup } = open(
+    { repositories: ["/code/app"], identities: [] },
+    { commitAuthors: async () => [{ name: "Anna Example", email: "anna@example.net" }] },
+  );
+  await openGitSettings(user);
+  const field = await screen.findByRole<HTMLInputElement>("combobox", { name: "Email address" });
+  // The name finds the address too.
+  await user.type(field, "exam");
+  await user.click(await screen.findByRole("option", { name: /anna@example.net/ }));
+  expect(field.value).toBe("anna@example.net");
+  await click(user, "Add");
+  await screen.findByRole("button", { name: "Remove anna@example.net" });
+  expect(field.value).toBe("");
+
+  await user.type(field, "Ben");
+  // Leaving the field closes the suggestions, which hide everything around them.
+  await user.tab();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add" }).disabled).toBe(true);
+  await user.type(field, "@example.com{Enter}");
+  await screen.findByRole("button", { name: /^Remove ben@example.com$/i });
+  expect(changeGitSetup.mock.calls.map(([change]) => change.addIdentities)).toEqual([
+    ["anna@example.net"],
+    ["Ben@example.com"],
+  ]);
+});
+
+it("accepts a suggested address without an @ but no other one", async () => {
+  const { user, changeGitSetup } = open(
+    { repositories: ["/code/app"], identities: [] },
+    { commitAuthors: async () => [{ name: "Build", email: "build" }] },
+  );
+  await openGitSettings(user);
+  const field = await screen.findByRole<HTMLInputElement>("combobox", { name: "Email address" });
+  await user.type(field, "buil{Enter}");
+  expect(changeGitSetup).not.toHaveBeenCalled();
+  await user.type(field, "d");
+  await user.click(await screen.findByRole("option", { name: /build/ }));
+  await click(user, "Add");
+  await screen.findByRole("button", { name: "Remove build" });
+  expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({ addIdentities: ["build"] });
+  expect(document.activeElement).toBe(field);
+});
+
+it("removes one row per double click and keeps the focus in the list", async () => {
+  const { user, changeGitSetup } = open({
+    repositories: ["/code/app", "/code/next"],
+    identities: [],
+  });
+  await openGitSettings(user);
+  await click(user, "Remove /code/app");
+  await waitFor(() => expect(screen.queryByText("app")).toBeNull());
+  const next = screen.getByRole("button", { name: "Remove /code/next" });
+  expect(document.activeElement).toBe(next.closest("ul"));
+  // The next row is now under the pointer.
+  fireEvent.click(next, { detail: 2 });
+  await waitFor(() => expect(next.getAttribute("aria-disabled")).not.toBe("true"));
+  expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({ untrack: ["/code/app"] });
+});
+
+it("keeps typing and closing inside the dialog above the settings", async () => {
+  const { user } = open(
+    { repositories: ["/code/app"], identities: [] },
+    { scanFolder: async () => [repository("/code/app"), repository("/code/shop/web")] },
+  );
+  await openGitSettings(user);
+  await click(user, "Add repositories");
+  const search = await screen.findByRole<HTMLInputElement>("searchbox", {
+    name: "Search repositories",
+  });
+  await user.type(search, "shop/web");
+  expect(search.value).toBe("shop/web");
+  expect((await screen.findAllByRole("listitem")).map((row) => row.textContent)).toEqual([
+    "web/code/shop",
+  ]);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByText("Select all")).toBeNull());
+  screen.getByRole("dialog", { name: "Settings" });
+});
+
+it("reports a failed change in the settings", async () => {
+  const { user, changeGitSetup } = open({ repositories: ["/code/app"], identities: [] });
+  let fail = () => {};
+  changeGitSetup.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject({ code: "storage" }))),
+  );
+  await openGitSettings(user);
+  await click(user, "Remove /code/app");
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Remove /code/app" });
+  await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
+  // A button that is really disabled would lose the keyboard focus.
+  expect(button.disabled).toBe(false);
+  fail();
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot access local data.");
+  screen.getByRole("button", { name: "Remove /code/app" });
 });

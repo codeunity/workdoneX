@@ -1,9 +1,10 @@
 import { useRef, useState } from "react";
+import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Commands } from "./ipc";
-import type { GitChange } from "./bindings";
+import type { Author, GitChange } from "./bindings";
 import { errorCode } from "./errors";
 import { ActionButton, DialogClose, Icon, dialogBackdrop, dialogPopup } from "./ui";
 
@@ -137,11 +138,8 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
   );
   const selectable = visible.filter((row) => row.readable);
   const counts = { add: track.length, remove: untrack.length };
-  const result = !counts.remove
-    ? "repos.apply.add"
-    : counts.add
-      ? "repos.apply.both"
-      : "repos.apply.remove";
+  const result =
+    counts.add && counts.remove ? "both" : counts.remove ? "remove" : counts.add ? "add" : "none";
   const next = emails.length > 0 && !confirming;
 
   const save = () =>
@@ -201,11 +199,11 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
         </div>
       ) : (
         <>
-          <label className="flex items-center gap-[9px] border-b border-line px-5 py-2.5 text-muted">
+          <label className="flex items-center gap-[9px] border-b border-line px-5 py-2.5 text-muted focus-within:border-accent">
             <Icon name="search" />
             <input
               autoFocus
-              className="min-w-0 flex-1 text-ink"
+              className="min-w-0 flex-1 text-ink outline-none"
               type="search"
               value={search}
               aria-label={t("repos.search")}
@@ -274,7 +272,7 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
               else if (!confirming || e.detail < 2) save();
             }}
           >
-            {next ? t("repos.next") : t(result, counts)}
+            {next ? t("repos.next") : t(`repos.apply.${result}`, counts)}
           </ActionButton>
         </footer>
       )}
@@ -282,6 +280,163 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
   );
 }
 
+/** The settings page: what is tracked and whose commits count. */
+export function GitSettings({ api }: { api: Commands }) {
+  const { t } = useTranslation();
+  const setup = useGitSetup(api);
+  const change = useGitChange(api);
+  const problems = useQuery({
+    queryKey: ["git", "problems"],
+    queryFn: () => api.repositoryProblems(),
+    retry: false,
+  });
+  if (!setup.data) return setup.isError ? <Alert error={setup.error} /> : null;
+  const { repositories, identities } = setup.data;
+  const problem = new Map(problems.data?.map((entry) => [entry.path, entry.problem]));
+  const remove = (name: string, value: Partial<GitChange>) => (
+    <ActionButton
+      aria-label={t("repos.removeNamed", { name })}
+      disabled={change.isPending}
+      focusableWhenDisabled
+      onClick={(e) => {
+        // The rows move up, so the second click of a double click would remove the next one.
+        if (e.detail > 1) return;
+        // The button goes away with its row. Keep the keyboard focus in the list.
+        const list = e.currentTarget.closest("ul");
+        change.mutate(value, { onSuccess: () => list?.focus({ preventScroll: true }) });
+      }}
+    >
+      {t("repos.remove")}
+    </ActionButton>
+  );
+  return (
+    <>
+      {change.isError && (
+        // Stays in view, as the row that failed may be far down.
+        <div className="sticky top-0 bg-dialog px-3 py-2">
+          <Alert error={change.error} />
+        </div>
+      )}
+      {problems.isError && <Alert error={problems.error} />}
+      <div className="mx-3 mb-3 flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">{t("repos.title")}</h2>
+        <div className="flex items-center gap-3">
+          <AddRepositories api={api} />
+        </div>
+      </div>
+      {repositories.length > 0 && (
+        <ul className={cardStyle} tabIndex={-1}>
+          {repositories.map((path) => (
+            <li key={path} className={cardRowStyle}>
+              <RepositoryName path={path} />
+              {problem.has(path) && (
+                <span className="shrink-0 text-[13px] text-warn">
+                  {t("repos." + problem.get(path))}
+                </span>
+              )}
+              {remove(path, { untrack: [path] })}
+            </li>
+          ))}
+        </ul>
+      )}
+      <h2 className="mx-3 mt-8 text-base font-semibold">{t("repos.identities")}</h2>
+      <p className="mx-3 mb-3 text-[13px] text-muted">{t("repos.identitiesHint")}</p>
+      <ul className={cardStyle} tabIndex={-1}>
+        {identities.map((email) => (
+          <li key={email} className={cardRowStyle}>
+            <span className="mr-auto truncate font-medium">{email}</span>
+            {remove(email, { removeIdentities: [email] })}
+          </li>
+        ))}
+        <li className={cardRowStyle}>
+          <AddIdentity
+            api={api}
+            pending={change.isPending}
+            add={(email, done) => change.mutate({ addIdentities: [email] }, { onSuccess: done })}
+          />
+        </li>
+      </ul>
+    </>
+  );
+}
+
+function AddIdentity({
+  api,
+  pending,
+  add,
+}: {
+  api: Commands;
+  pending: boolean;
+  add: (email: string, done: () => void) => void;
+}) {
+  const { t } = useTranslation();
+  const [email, setEmail] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  // Suggestions are a convenience. Typing works without them.
+  const authors = useQuery({
+    queryKey: ["git", "authors"],
+    queryFn: () => api.commitAuthors(),
+    retry: false,
+  });
+  // Git accepts addresses without an @, so a suggested one may lack it.
+  const address = email.trim().toLowerCase();
+  const valid = address.includes("@") || authors.data?.some((author) => author.email === address);
+  return (
+    <form
+      className="flex min-w-0 flex-1 items-center gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (pending || !valid) return;
+        add(email, () => {
+          setEmail("");
+          input.current?.focus();
+        });
+      }}
+    >
+      <Autocomplete.Root
+        items={authors.data ?? []}
+        value={email}
+        onValueChange={setEmail}
+        itemToStringValue={(author: Author) => author.email}
+        filter={(author: Author, query) =>
+          `${author.name} ${author.email}`.toLowerCase().includes(query.trim().toLowerCase())
+        }
+        openOnInputClick
+      >
+        <Autocomplete.Input
+          ref={input}
+          className="min-w-0 flex-1 rounded-[7px] border border-line-strong bg-surface px-2.5 py-1.5"
+          aria-label={t("repos.email")}
+          placeholder={t("repos.email")}
+        />
+        <Autocomplete.Portal>
+          <Autocomplete.Positioner sideOffset={4}>
+            <Autocomplete.Popup className="max-h-[min(280px,var(--available-height))] w-(--anchor-width) overflow-auto rounded-[9px] border border-edge bg-raised p-1 shadow-panel data-empty:hidden">
+              <Autocomplete.List>
+                {(author: Author) => (
+                  <Autocomplete.Item
+                    key={author.email}
+                    value={author}
+                    className="flex items-center gap-3 rounded-[6px] px-2.5 py-1.5 data-highlighted:bg-accent-soft"
+                  >
+                    <span className="truncate">{author.name}</span>
+                    <span className="ml-auto truncate text-[13px] text-muted">{author.email}</span>
+                  </Autocomplete.Item>
+                )}
+              </Autocomplete.List>
+            </Autocomplete.Popup>
+          </Autocomplete.Positioner>
+        </Autocomplete.Portal>
+      </Autocomplete.Root>
+      <ActionButton type="submit" disabled={pending || !valid} focusableWhenDisabled={pending}>
+        {t("repos.addIdentity")}
+      </ActionButton>
+    </form>
+  );
+}
+
+const cardStyle = "divide-y divide-line rounded-xl border border-edge";
+const cardRowStyle = "flex items-center gap-3 px-[18px] py-[11px]";
 const rowStyle =
   "flex items-center gap-3 rounded-[7px] px-3 py-2 hover:bg-tint has-disabled:text-muted";
 const checkboxStyle = "size-4 shrink-0 accent-accent";

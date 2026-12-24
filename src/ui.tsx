@@ -8,10 +8,10 @@ const paths = {
   general: "M3 6h4m4 0h10M3 18h10m4 0h4M7 3h4v6H7zM13 15h4v6h-4z",
   appearance:
     "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0",
+  git: "M7 8v8M7 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4m0 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4m0 0c0 4-10 2-10 6",
   about: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 12v4m0-8v.3",
   update: "M12 4v11m-5-5 5 5 5-5M5 20h14",
   close: "M6 6l12 12M18 6 6 18",
-  folder: "M3 6h6l2 2h10v11H3z",
   calendar,
   week: calendar + "M7 15h10",
   month: calendar + "M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1",
@@ -54,7 +54,7 @@ export function ActionButton({
 
 export const dialogBackdrop = "fixed inset-0 bg-overlay";
 export const dialogPopup =
-  "fixed inset-0 m-auto overflow-hidden rounded-[15px] border border-edge bg-dialog shadow-panel";
+  "fixed inset-0 m-auto overflow-hidden rounded-[15px] border border-edge bg-dialog shadow-panel outline-none";
 
 export function DialogClose() {
   const { t } = useTranslation();

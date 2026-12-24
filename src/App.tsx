@@ -8,7 +8,7 @@ import { commands, type Commands } from "./ipc";
 import { errorCode } from "./errors";
 import type { Preferences } from "./bindings";
 import { About, useUpdate } from "./About";
-import { AddRepositories, useGitSetup } from "./Git";
+import { AddRepositories, GitSettings, useGitSetup } from "./Git";
 
 const scopes = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth"] as const;
 type Scope = (typeof scopes)[number];
@@ -27,7 +27,7 @@ export function range(scope: Scope, now = new Date()) {
   const month = now.getMonth() - (scope === "month" ? 0 : 1);
   return [new Date(now.getFullYear(), month, 1), new Date(now.getFullYear(), month + 1, 0)];
 }
-const pages = ["general", "appearance", "about"] as const;
+const pages = ["general", "appearance", "git", "about"] as const;
 function Settings({
   initialPage,
   appUpdate,
@@ -68,7 +68,9 @@ function Settings({
     <div
       className="grid h-full grid-cols-[clamp(195px,18vw,240px)_1fr]"
       onKeyDown={(e) => {
-        if (e.key === "/" && e.target !== input.current) {
+        // Not while typing, and not for keys pressed in a dialog above this one.
+        const target = e.target as HTMLElement;
+        if (e.key === "/" && e.currentTarget.contains(target) && !target.closest("input")) {
           e.preventDefault();
           input.current?.focus();
         }
@@ -161,6 +163,7 @@ function Settings({
               </div>
             </>
           )}
+          {page === "git" && <GitSettings api={api} />}
           {page === "about" && <About api={api} update={appUpdate} prefs={prefs} />}
         </section>
       </article>

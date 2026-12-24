@@ -270,6 +270,14 @@ fn with<'a>(args: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
 
 /// The output, or nothing when git reports a failure.
 fn git(repository: &Path, args: &[&str]) -> Result<Option<String>> {
+    // Git would search the folders above. The ceiling below cannot stop it at names that contain a
+    // path separator. Bare repositories have no `.git` entry.
+    if ![".git", "HEAD"]
+        .iter()
+        .any(|name| repository.join(name).exists())
+    {
+        return Ok(None);
+    }
     let output = run(command("git", repository).args(args))?;
     // Without the developer tools, git on macOS is a stand-in that always fails.
     if output.is_none() && run(command("git", Path::new(".")).arg("--version"))?.is_none() {
@@ -463,6 +471,20 @@ mod tests {
     }
 
     #[test]
+    fn a_worktree_of_a_bare_repository_is_readable() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.commit("app", "Anna <anna@example.com>", 0, 0);
+        std::fs::rename(f.path("app/.git"), f.path("app/bare")).unwrap();
+        f.git("app/bare", &["config", "core.bare", "true"]);
+        f.git("app/bare", &["worktree", "add", "--quiet", "../fix"]);
+        let found = f.scan(&[]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, f.text("app/bare"));
+        assert!(found[0].readable);
+    }
+
+    #[test]
     fn skips_application_data_only_in_the_home_folder() {
         let f = Fixture::new();
         f.repository("Library/app", ANNA);
@@ -503,13 +525,17 @@ mod tests {
     #[test]
     fn tells_empty_broken_and_missing_repositories_apart() {
         let f = Fixture::new();
-        for name in ["empty", "broken", "outer"] {
+        // Git splits the folders it must not look above at this character.
+        let outer = if cfg!(windows) { "ou;ter" } else { "ou:ter" };
+        for name in ["empty", "broken", "outer", outer] {
             f.repository(name, ANNA);
         }
         let head = f.path("broken/.git/refs/heads/lost");
         std::fs::write(head, "1234567890123456789012345678901234567890\n").unwrap();
-        // Not a repository any more, but inside one.
-        std::fs::create_dir(f.path("outer/former")).unwrap();
+        // Not repositories any more, but inside one.
+        let former = format!("{outer}/former");
+        std::fs::create_dir(f.path(&former)).unwrap();
+        std::fs::create_dir_all(f.path("outer/damaged/.git")).unwrap();
 
         let found = f.scan(&[]);
         assert_eq!(
@@ -519,11 +545,12 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 (f.text("empty"), true),
+                (f.text(outer), true),
                 (f.text("outer"), true),
                 (f.text("broken"), false),
             ]
         );
-        let tracked: BTreeSet<_> = ["empty", "broken", "outer/former", "deleted"]
+        let tracked: BTreeSet<_> = ["empty", "broken", &former, "outer/damaged", "deleted"]
             .map(|name| f.text(name))
             .into();
         let mut listed: Vec<_> = problems(&tracked)
@@ -537,7 +564,8 @@ mod tests {
             [
                 (f.text("broken"), Problem::Unreadable),
                 (f.text("deleted"), Problem::NotFound),
-                (f.text("outer/former"), Problem::Unreadable),
+                (f.text(&former), Problem::Unreadable),
+                (f.text("outer/damaged"), Problem::Unreadable),
             ]
         );
     }

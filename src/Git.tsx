@@ -17,8 +17,9 @@ function useGitChange(api: Commands) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (change: Partial<GitChange>) => api.changeGitSetup(change),
-    onSuccess: (setup) => {
-      // Also drops a read that started before the change.
+    onSuccess: async (setup) => {
+      // Invalidating alone would reuse a first read that started before the change.
+      await client.cancelQueries({ queryKey: ["git"] });
       void client.invalidateQueries({ queryKey: ["git"] });
       client.setQueryData(["git", "setup"], setup);
     },
@@ -164,10 +165,12 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
       </header>
       {confirming ? (
         <ul className="flex-1 overflow-auto p-2">
-          {emails.map((email) => (
+          {emails.map((email, index) => (
             <li key={email}>
               <label className={rowStyle}>
                 <input
+                  // A held Enter key must not go from "Next" straight to "Add".
+                  autoFocus={index === 0}
                   type="checkbox"
                   className={checkboxStyle}
                   checked={!declined.includes(email)}

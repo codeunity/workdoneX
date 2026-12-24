@@ -86,6 +86,8 @@ tooling, no CI workflows.
 - Placed at **author date** (`%aI`) in the reporting timezone; committer date kept for diagnostics. Commits add no
   duration. Deduplicated by full object ID; every repository association kept.
 - `--since` filters by committer date, and git sorts by it. A rebase renews that date, so compare author dates.
+  It also stops at the first older commit: newer ones behind a branch tip with an old committer date are missed.
+  `--since-as-filter` (git 2.37) finds them but reads the whole history.
 - Known misses: work on an amend day, effort of a cherry-pick, hosted squash merges (the original commit dates
   are lost; the squash shows on one day).
 

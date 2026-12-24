@@ -109,6 +109,19 @@ it("shows new addresses before a double click can save them", async () => {
   expect(changeGitSetup).not.toHaveBeenCalled();
 });
 
+it("shows new addresses before a held Enter key can save them", async () => {
+  const { user, changeGitSetup } = open(
+    { repositories: [], identities: [] },
+    { scanFolder: async () => [repository("/code/app")] },
+  );
+  await click(user, "Add repositories");
+  await user.click(await box(/app/));
+  screen.getByRole("button", { name: "Next" }).focus();
+  await user.keyboard("{Enter>3/}");
+  expect(document.activeElement).toBe(await box("anna@example.com"));
+  expect(changeGitSetup).not.toHaveBeenCalled();
+});
+
 it("stops tracking unticked repositories and leaves unreadable ones alone", async () => {
   const { user, changeGitSetup } = open(
     { repositories: ["/code/app", "/code/locked", "/else/where"], identities: [] },
@@ -271,12 +284,12 @@ it("marks missing repositories and removes them on request, also in German", asy
 it("adds a suggested author and a typed address", async () => {
   const { user, changeGitSetup } = open(
     { repositories: ["/code/app"], identities: [] },
-    { commitAuthors: async () => [{ name: "Anna Example", email: "anna@example.net" }] },
+    { commitAuthors: async () => [{ name: "Anna Winter", email: "anna@example.net" }] },
   );
   await openGitSettings(user);
   const field = await screen.findByRole<HTMLInputElement>("combobox", { name: "Email address" });
   // The name finds the address too.
-  await user.type(field, "exam");
+  await user.type(field, "winter");
   await user.click(await screen.findByRole("option", { name: /anna@example.net/ }));
   expect(field.value).toBe("anna@example.net");
   await click(user, "Add");
@@ -310,6 +323,24 @@ it("accepts a suggested address without an @ but no other one", async () => {
   await screen.findByRole("button", { name: "Remove build" });
   expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({ addIdentities: ["build"] });
   expect(document.activeElement).toBe(field);
+});
+
+it("does not suggest authors of a repository removed while they were loading", async () => {
+  let finish = () => {};
+  const commitAuthors = vi.fn<Commands["commitAuthors"]>(async () => []);
+  commitAuthors.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve([{ name: "Eve", email: "eve@example.com" }]);
+      }),
+  );
+  const { user } = open({ repositories: ["/code/app"], identities: [] }, { commitAuthors });
+  await openGitSettings(user);
+  await click(user, "Remove /code/app");
+  await waitFor(() => expect(commitAuthors).toHaveBeenCalledTimes(2));
+  finish();
+  await user.type(await screen.findByRole("combobox", { name: "Email address" }), "eve");
+  expect(screen.queryByRole("option")).toBeNull();
 });
 
 it("removes one row per double click and keeps the focus in the list", async () => {

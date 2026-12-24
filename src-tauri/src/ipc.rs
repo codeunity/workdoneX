@@ -14,6 +14,8 @@ enum CommandError {
     Busy,
     Cancelled,
     Disconnected,
+    GitMissing,
+    Folder,
     Update,
 }
 
@@ -27,6 +29,8 @@ impl From<workdonex_core::Error> for CommandError {
             Error::Busy => Self::Busy,
             Error::Cancelled => Self::Cancelled,
             Error::Disconnected => Self::Disconnected,
+            Error::GitMissing => Self::GitMissing,
+            Error::Folder => Self::Folder,
         }
     }
 }

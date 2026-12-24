@@ -1,0 +1,633 @@
+//! Local git repositories and the addresses that mark a commit as the user's own.
+//! Only reads repositories and never contacts a remote.
+use crate::{Error, Result, Stores, operations::CancellationToken, read_setting, write_setting};
+use rusqlite::TransactionBehavior;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::{
+    collections::{BTreeMap, BTreeSet, HashSet},
+    path::{Path, PathBuf},
+    process::Command,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const SETTING: &str = "git";
+/// More processes at once no longer make a scan faster.
+const WORKERS: usize = 8;
+const LAST_YEAR: [&str; 6] = [
+    "log",
+    // Settings may ask for another encoding.
+    "--encoding=UTF-8",
+    "--no-show-signature",
+    "--branches",
+    "--remotes",
+    "--since=1.year",
+];
+
+/// What the user tracks: main checkouts by path and author addresses, both sorted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct GitSetup {
+    pub repositories: BTreeSet<String>,
+    pub identities: BTreeSet<String>,
+}
+
+/// Only the differences, so that a stale view never overwrites the rest.
+#[derive(Clone, Debug, Default, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitChange {
+    pub track: Vec<String>,
+    pub untrack: Vec<String>,
+    pub add_identities: Vec<String>,
+    pub remove_identities: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundRepository {
+    pub path: String,
+    pub readable: bool,
+    /// The address git uses for new commits here.
+    pub email: Option<String>,
+    /// Local date (YYYY-MM-DD) of the newest own commit of the past year.
+    pub last_commit: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Problem {
+    NotFound,
+    Unreadable,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct RepositoryProblem {
+    pub path: String,
+    pub problem: Problem,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct Author {
+    pub name: String,
+    pub email: String,
+}
+
+impl Stores {
+    /// A malformed setup is an error. An empty one instead would be saved over the real one.
+    pub fn git_setup(&self) -> Result<GitSetup> {
+        parse(self.setting(SETTING)?)
+    }
+
+    pub fn change_git_setup(&self, change: GitChange) -> Result<GitSetup> {
+        let mut db = self.durable.lock().map_err(|_| Error::Storage)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut setup = parse(read_setting(&tx, SETTING)?)?;
+        setup.repositories.extend(change.track);
+        for path in &change.untrack {
+            setup.repositories.remove(path);
+        }
+        setup
+            .identities
+            .extend(change.add_identities.iter().filter_map(|e| address(e)));
+        for email in change.remove_identities.iter().filter_map(|e| address(e)) {
+            setup.identities.remove(&email);
+        }
+        let value = serde_json::to_string(&setup).map_err(|_| Error::InvalidInput)?;
+        write_setting(&tx, SETTING, &value)?;
+        tx.commit()?;
+        Ok(setup)
+    }
+}
+
+fn parse(value: Option<String>) -> Result<GitSetup> {
+    value.map_or(Ok(GitSetup::default()), |raw| {
+        serde_json::from_str(&raw).map_err(|_| Error::Storage)
+    })
+}
+
+/// The one form in which addresses are stored and compared.
+fn address(raw: &str) -> Option<String> {
+    let email = raw.trim().to_lowercase();
+    (!email.is_empty()).then_some(email)
+}
+
+/// Finds the repositories below a folder, most recent own commit first.
+pub fn scan(
+    folder: &Path,
+    home: Option<&Path>,
+    identities: &BTreeSet<String>,
+    token: &CancellationToken,
+) -> Result<Vec<FoundRepository>> {
+    let mut found = each(&find(folder, home, token)?, |checkout| {
+        token.check()?;
+        inspect(checkout, identities)
+    })?;
+    found.sort_by(|a, b| {
+        (b.readable, &b.last_commit, &a.path).cmp(&(a.readable, &a.last_commit, &b.path))
+    });
+    // Several worktrees lead to the same main checkout. Their rows need not be neighbours, as the
+    // repository may change during the scan.
+    let mut seen = HashSet::new();
+    found.retain(|repository| seen.insert(repository.path.clone()));
+    Ok(found)
+}
+
+/// Lists the tracked repositories that cannot be used.
+pub fn problems(repositories: &BTreeSet<String>) -> Result<Vec<RepositoryProblem>> {
+    let paths: Vec<_> = repositories.iter().collect();
+    let checked = each(&paths, |path| {
+        let folder = Path::new(path);
+        let problem = if !folder.try_exists().unwrap_or(true) {
+            Problem::NotFound
+        } else if !inspect(folder, &BTreeSet::new())?.readable {
+            Problem::Unreadable
+        } else {
+            return Ok(None);
+        };
+        Ok(Some(RepositoryProblem {
+            path: path.to_string(),
+            problem,
+        }))
+    })?;
+    Ok(checked.into_iter().flatten().collect())
+}
+
+/// Suggests further identities: authors of the past year, names of saved identities first.
+pub fn authors(setup: &GitSetup) -> Result<Vec<Author>> {
+    let paths: Vec<_> = setup.repositories.iter().collect();
+    let logs = each(&paths, |path| {
+        git(Path::new(path), &with(&LAST_YEAR, &["--format=%an%x00%ae"]))
+    })?;
+    let mut own = HashSet::new();
+    let mut others = BTreeMap::new();
+    for line in logs.iter().flatten().flat_map(|log| log.lines()) {
+        let Some((name, email)) = line.split_once('\0') else {
+            continue;
+        };
+        let Some(email) = address(email) else {
+            continue;
+        };
+        if setup.identities.contains(&email) {
+            own.insert(name);
+        } else {
+            others.entry(email).or_insert(name);
+        }
+    }
+    let mut authors: Vec<_> = others.into_iter().collect();
+    authors.sort_by_key(|(_, name)| (!own.contains(name), name.to_lowercase()));
+    Ok(authors
+        .into_iter()
+        .map(|(email, name)| Author {
+            name: name.to_owned(),
+            email,
+        })
+        .collect())
+}
+
+/// Folders with a `.git` entry. Does not look inside them.
+fn find(folder: &Path, home: Option<&Path>, token: &CancellationToken) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut pending = vec![folder.to_owned()];
+    while let Some(dir) = pending.pop() {
+        token.check()?;
+        let entries: Vec<_> = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries.flatten().collect(),
+            Err(_) if dir == folder => return Err(Error::Folder),
+            Err(_) => continue,
+        };
+        if entries.iter().any(|entry| entry.file_name() == ".git") {
+            found.push(dir);
+            continue;
+        }
+        // Links do not count as folders here, so the walk cannot run in circles.
+        pending.extend(
+            entries
+                .iter()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter(|entry| !skipped(&entry.file_name().to_string_lossy(), &dir, home))
+                .map(|entry| entry.path()),
+        );
+    }
+    Ok(found)
+}
+
+/// Application data in the home folder holds too many folders to search.
+fn skipped(name: &str, parent: &Path, home: Option<&Path>) -> bool {
+    name.starts_with('.')
+        || matches!(name, "node_modules" | "dist" | "build")
+        || name.eq_ignore_ascii_case("$Recycle.Bin")
+        || (matches!(name, "AppData" | "Library") && home == Some(parent))
+}
+
+fn inspect(checkout: &Path, identities: &BTreeSet<String>) -> Result<FoundRepository> {
+    let unreadable = |path: &Path| FoundRepository {
+        path: path.to_string_lossy().into_owned(),
+        readable: false,
+        email: None,
+        last_commit: None,
+    };
+    let Some(worktrees) = git(checkout, &["worktree", "list", "--porcelain"])? else {
+        return Ok(unreadable(checkout));
+    };
+    // The main checkout always comes first. Git separates folders with slashes on Windows too.
+    let path: PathBuf = match worktrees
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("worktree "))
+    {
+        Some(main) => main.replace('/', std::path::MAIN_SEPARATOR_STR).into(),
+        None => return Ok(unreadable(checkout)),
+    };
+    let Some(log) = git(
+        &path,
+        &with(&LAST_YEAR, &["--date=short-local", "--format=%ae%x00%ad"]),
+    )?
+    else {
+        return Ok(unreadable(&path));
+    };
+    let email = git(&path, &["config", "user.email"])?.and_then(|email| address(&email));
+    let last_commit = log
+        .lines()
+        .filter_map(|line| line.split_once('\0'))
+        .filter(|(author, _)| {
+            address(author).is_some_and(|a| identities.contains(&a) || email.as_ref() == Some(&a))
+        })
+        // Git sorts by commit date, which a rebase renews.
+        .map(|(_, date)| date.to_owned())
+        .max();
+    Ok(FoundRepository {
+        path: path.to_string_lossy().into_owned(),
+        readable: true,
+        email,
+        last_commit,
+    })
+}
+
+fn with<'a>(args: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
+    [args, more].concat()
+}
+
+/// The output, or nothing when git reports a failure.
+fn git(repository: &Path, args: &[&str]) -> Result<Option<String>> {
+    let output = run(command("git", repository).args(args))?;
+    // Without the developer tools, git on macOS is a stand-in that always fails.
+    if output.is_none() && run(command("git", Path::new(".")).arg("--version"))?.is_none() {
+        return Err(Error::GitMissing);
+    }
+    Ok(output)
+}
+
+fn run(command: &mut Command) -> Result<Option<String>> {
+    match command.output() {
+        Ok(output) => Ok(output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).into_owned())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(Error::GitMissing),
+        Err(_) => Ok(None),
+    }
+}
+
+fn command(program: &str, repository: &Path) -> Command {
+    let mut command = Command::new(program);
+    // Hooks run with variables that point git at their own repository.
+    for (name, _) in std::env::vars_os() {
+        let text = name.to_string_lossy();
+        if text.starts_with("GIT_") && text != "GIT_CONFIG_GLOBAL" && text != "GIT_CONFIG_SYSTEM" {
+            command.env_remove(&name);
+        }
+    }
+    // Do not take the repository around a broken one for the broken one.
+    if let Some(parent) = repository.parent() {
+        command.env("GIT_CEILING_DIRECTORIES", parent);
+    }
+    // Partial clones would otherwise download what they miss.
+    command.env("GIT_ALLOW_PROTOCOL", "none");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.arg("-C").arg(repository);
+    command
+}
+
+/// Runs the work for several items at once and keeps their order.
+fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R> + Sync) -> Result<Vec<R>> {
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut done = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(index) else {
+                return Ok(done);
+            };
+            done.push((index, work(item)?));
+        }
+    };
+    let batches = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..items.len().min(WORKERS))
+            .map(|_| scope.spawn(worker))
+            .collect();
+        workers
+            .into_iter()
+            .map(|worker| worker.join().expect("a git worker panicked"))
+            .collect::<Result<Vec<_>>>()
+    })?;
+    let mut done: Vec<_> = batches.into_iter().flatten().collect();
+    done.sort_by_key(|(index, _)| *index);
+    Ok(done.into_iter().map(|(_, result)| result).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operations::Operations;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    const ANNA: &str = "anna@example.com";
+    const BEN: &str = "ben@example.com";
+
+    /// Made-up repositories in a temporary folder, independent of the developer's git settings.
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        root: PathBuf,
+    }
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            // Git reports real paths. Temporary folders may be links or short names.
+            let real = dir.path().canonicalize().unwrap();
+            let real = real.to_str().unwrap();
+            let root = PathBuf::from(real.strip_prefix(r"\\?\").unwrap_or(real));
+            std::fs::write(root.join("gitconfig"), "").unwrap();
+            std::fs::create_dir(root.join("code")).unwrap();
+            Self { _dir: dir, root }
+        }
+        fn path(&self, name: &str) -> PathBuf {
+            self.root.join("code").join(name).components().collect()
+        }
+        fn text(&self, name: &str) -> String {
+            self.path(name).to_str().unwrap().to_owned()
+        }
+        fn git_at(&self, name: &str, author_days: u64, commit_days: u64, args: &[&str]) -> String {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+            let ago = |days: u64| format!("@{} +0000", now.as_secs() - days * 86_400);
+            let output = command("git", &self.path(name))
+                .env("GIT_CONFIG_GLOBAL", self.root.join("gitconfig"))
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_AUTHOR_DATE", ago(author_days))
+                .env("GIT_COMMITTER_DATE", ago(commit_days))
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "git {args:?} failed");
+            String::from_utf8(output.stdout).unwrap().trim().to_owned()
+        }
+        fn git(&self, name: &str, args: &[&str]) -> String {
+            self.git_at(name, 0, 0, args)
+        }
+        fn repository(&self, name: &str, email: &str) {
+            std::fs::create_dir_all(self.path(name)).unwrap();
+            self.git(name, &["init", "--quiet", "--template="]);
+            self.git(name, &["config", "user.name", "Test"]);
+            self.git(name, &["config", "user.email", email]);
+        }
+        /// Returns the author date as the app shows it.
+        fn commit(&self, name: &str, author: &str, author_days: u64, commit_days: u64) -> String {
+            let author = format!("--author={author}");
+            let args = ["commit", "--quiet", "--allow-empty", "-m", "work", &author];
+            self.git_at(name, author_days, commit_days, &args);
+            self.git(name, &["log", "-1", "--date=short-local", "--format=%ad"])
+        }
+        fn scan(&self, identities: &[&str]) -> Vec<FoundRepository> {
+            let folder = self.path("");
+            scan_with(&folder, None, identities).unwrap()
+        }
+        fn names(&self) -> Vec<String> {
+            let mut names: Vec<_> = self.scan(&[]).into_iter().map(|r| r.path).collect();
+            names.sort();
+            names
+        }
+    }
+    fn set(values: &[&str]) -> BTreeSet<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+    fn scan_with(
+        folder: &Path,
+        home: Option<&Path>,
+        identities: &[&str],
+    ) -> Result<Vec<FoundRepository>> {
+        scan(
+            folder,
+            home,
+            &set(identities),
+            &CancellationToken::default(),
+        )
+    }
+
+    #[test]
+    fn lists_each_repository_once_and_stops_at_it() {
+        let f = Fixture::new();
+        for name in [
+            "app",
+            "app/nested",
+            "group/api",
+            "node_modules/package",
+            "dist/output",
+            "build/output",
+            ".hidden/tool",
+            "$RECYCLE.BIN/deleted",
+        ] {
+            f.repository(name, ANNA);
+        }
+        f.commit("app", "Anna <anna@example.com>", 0, 0);
+        f.git("app", &["worktree", "add", "--quiet", "../app-fix"]);
+        assert_eq!(f.names(), [f.text("app"), f.text("group/api")]);
+        assert_eq!(scan_with(&f.path(".hidden"), None, &[]).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_worktree_stands_for_its_main_checkout() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.commit("app", "Anna <anna@example.com>", 0, 0);
+        f.git("app", &["worktree", "add", "--quiet", "../trees/fix"]);
+        let found = scan_with(&f.path("trees"), None, &[]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, f.text("app"));
+        assert!(found[0].readable);
+    }
+
+    #[test]
+    fn skips_application_data_only_in_the_home_folder() {
+        let f = Fixture::new();
+        f.repository("Library/app", ANNA);
+        f.repository("AppData/app", ANNA);
+        let folder = f.path("");
+        assert_eq!(scan_with(&folder, None, &[]).unwrap().len(), 2);
+        assert_eq!(scan_with(&folder, Some(&folder), &[]).unwrap(), []);
+    }
+
+    #[test]
+    fn shows_the_newest_own_commit_and_sorts_by_it() {
+        let f = Fixture::new();
+        for name in ["a-none", "b-old", "c-new"] {
+            f.repository(name, "Anna@Example.com");
+        }
+        f.commit("a-none", "Eve <eve@example.com>", 1, 1);
+        let old = f.commit("b-old", "Anna <ANNA@example.com>", 20, 20);
+        // A rebase renews the commit date, so git lists the older work first.
+        let new = f.commit("c-new", "Ben <Ben@example.com>", 5, 5);
+        f.commit("c-new", "Anna <anna@example.com>", 40, 0);
+        f.commit("c-new", "Eve <eve@example.com>", 1, 0);
+
+        let found = f.scan(&[BEN]);
+        let shown: Vec<_> = found
+            .iter()
+            .map(|r| (r.path.clone(), r.last_commit.clone(), r.email.as_deref()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (f.text("c-new"), Some(new), Some(ANNA)),
+                (f.text("b-old"), Some(old), Some(ANNA)),
+                (f.text("a-none"), None, Some(ANNA)),
+            ]
+        );
+    }
+
+    #[test]
+    fn tells_empty_broken_and_missing_repositories_apart() {
+        let f = Fixture::new();
+        for name in ["empty", "broken", "outer"] {
+            f.repository(name, ANNA);
+        }
+        let head = f.path("broken/.git/refs/heads/lost");
+        std::fs::write(head, "1234567890123456789012345678901234567890\n").unwrap();
+        // Not a repository any more, but inside one.
+        std::fs::create_dir(f.path("outer/former")).unwrap();
+
+        let found = f.scan(&[]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|r| (r.path.clone(), r.readable))
+                .collect::<Vec<_>>(),
+            [
+                (f.text("empty"), true),
+                (f.text("outer"), true),
+                (f.text("broken"), false),
+            ]
+        );
+        let tracked: BTreeSet<_> = ["empty", "broken", "outer/former", "deleted"]
+            .map(|name| f.text(name))
+            .into();
+        let mut listed: Vec<_> = problems(&tracked)
+            .unwrap()
+            .into_iter()
+            .map(|p| (p.path, p.problem))
+            .collect();
+        listed.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            listed,
+            [
+                (f.text("broken"), Problem::Unreadable),
+                (f.text("deleted"), Problem::NotFound),
+                (f.text("outer/former"), Problem::Unreadable),
+            ]
+        );
+    }
+
+    #[test]
+    fn suggests_authors_with_the_own_name_first() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.repository("broken", ANNA);
+        std::fs::remove_file(f.path("broken/.git/HEAD")).unwrap();
+        f.git("app", &["config", "i18n.logOutputEncoding", "ISO-8859-1"]);
+        for author in [
+            "Ben <Ben@example.com>",
+            "Zoë <zoe@example.com>",
+            "Zoë <zoe@example.net>",
+            "Ben <ben@example.com>",
+        ] {
+            f.commit("app", author, 0, 0);
+        }
+        let setup = GitSetup {
+            repositories: [f.text("app"), f.text("broken")].into(),
+            identities: set(&["zoe@example.net"]),
+        };
+        let suggested = authors(&setup).unwrap();
+        let emails: Vec<_> = suggested.iter().map(|a| a.email.as_str()).collect();
+        assert_eq!(emails, ["zoe@example.com", BEN]);
+        assert_eq!(suggested[0].name, "Zoë");
+    }
+
+    #[test]
+    fn reports_missing_git_unreadable_folders_and_cancellation() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        assert_eq!(
+            run(&mut command("workdonex-no-such-program", &f.path("app"))),
+            Err(Error::GitMissing)
+        );
+        assert_eq!(scan_with(&f.path("deleted"), None, &[]), Err(Error::Folder));
+        let operations = Operations::default();
+        let result = operations.run("scan", |token| {
+            operations.cancel("scan");
+            scan(&f.path(""), None, &set(&[]), &token)
+        });
+        assert_eq!(result, Err(Error::Cancelled));
+    }
+
+    #[test]
+    fn changes_keep_what_they_do_not_name() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let first = Stores::open(root.path(), root.path())?;
+        let second = Stores::open(root.path(), root.path())?;
+        let strings = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        first.change_git_setup(GitChange {
+            track: strings(&["/b", "/a", "/a"]),
+            add_identities: strings(&[" Anna@Example.com ", ANNA, " "]),
+            ..GitChange::default()
+        })?;
+        second.change_git_setup(GitChange {
+            track: strings(&["/c"]),
+            add_identities: strings(&[BEN]),
+            ..GitChange::default()
+        })?;
+        let changed = first.change_git_setup(GitChange {
+            untrack: strings(&["/a"]),
+            remove_identities: strings(&["ANNA@example.com"]),
+            ..GitChange::default()
+        })?;
+        let expected = GitSetup {
+            repositories: set(&["/b", "/c"]),
+            identities: set(&[BEN]),
+        };
+        assert_eq!(changed, expected);
+        drop((first, second));
+        let reopened = Stores::open(root.path(), root.path())?;
+        assert_eq!(reopened.git_setup()?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn a_malformed_setup_is_reported_and_kept() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let stores = Stores::open(root.path(), root.path())?;
+        assert_eq!(stores.git_setup()?, GitSetup::default());
+        let raw = r#"{"repositories":["/a"],"identities":[],"future":1}"#;
+        stores.set_setting(SETTING, raw)?;
+        assert_eq!(stores.git_setup(), Err(Error::Storage));
+        let change = GitChange {
+            track: vec!["/b".to_owned()],
+            ..GitChange::default()
+        };
+        assert_eq!(stores.change_git_setup(change), Err(Error::Storage));
+        assert_eq!(stores.setting(SETTING)?.as_deref(), Some(raw));
+        Ok(())
+    }
+}

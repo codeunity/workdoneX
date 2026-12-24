@@ -54,7 +54,7 @@ export const tauriEvents = {
 };
 
 /* Types */
-export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "update" };
+export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "gitMissing" } | { code: "folder" } | { code: "update" };
 
 export type DateFormat = "medium" | "short";
 

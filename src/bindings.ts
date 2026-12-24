@@ -15,6 +15,14 @@ export const commands = {
 	cancel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel", { id }, options),
 	preferences: (systemLanguage: Language, options?: InvokeOptions) => typedError<Preferences, CommandError>(__TAURI_INVOKE("preferences", { systemLanguage }, options)),
 	savePreferences: (value: Preferences, options?: InvokeOptions) => typedError<null, CommandError>(__TAURI_INVOKE("save_preferences", { value }, options)),
+	gitSetup: (options?: InvokeOptions) => typedError<GitSetup, CommandError>(__TAURI_INVOKE("git_setup", undefined, options)),
+	/** Returns the setup as stored. */
+	changeGitSetup: (change: GitChange, options?: InvokeOptions) => typedError<GitSetup, CommandError>(__TAURI_INVOKE("change_git_setup", { change }, options)),
+	/** Returns nothing when the user cancels. */
+	pickFolder: (options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("pick_folder", undefined, options)),
+	scanFolder: (id: string, folder: string, options?: InvokeOptions) => typedError<FoundRepository_Serialize[], CommandError>(__TAURI_INVOKE("scan_folder", { id, folder }, options)),
+	repositoryProblems: (options?: InvokeOptions) => typedError<RepositoryProblem[], CommandError>(__TAURI_INVOKE("repository_problems", undefined, options)),
+	commitAuthors: (options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", undefined, options)),
 };
 
 /** Built-in Tauri events */
@@ -54,9 +62,48 @@ export const tauriEvents = {
 };
 
 /* Types */
+export type Author = {
+	name: string,
+	email: string,
+};
+
 export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "gitMissing" } | { code: "folder" } | { code: "update" };
 
 export type DateFormat = "medium" | "short";
+
+export type FoundRepository = FoundRepository_Serialize | FoundRepository_Deserialize;
+
+export type FoundRepository_Deserialize = {
+	path: string,
+	readable: boolean,
+	/**  The address git uses for new commits here. */
+	email?: string | null,
+	/**  Local date (YYYY-MM-DD) of the newest own commit of the past year. */
+	lastCommit?: string | null,
+};
+
+export type FoundRepository_Serialize = {
+	path: string,
+	readable: boolean,
+	/**  The address git uses for new commits here. */
+	email: string | null,
+	/**  Local date (YYYY-MM-DD) of the newest own commit of the past year. */
+	lastCommit: string | null,
+};
+
+/**  Only the differences, so that a stale view never overwrites the rest. */
+export type GitChange = {
+	track: string[],
+	untrack: string[],
+	addIdentities: string[],
+	removeIdentities: string[],
+};
+
+/**  What the user tracks: main checkouts by path and author addresses, both sorted. */
+export type GitSetup = {
+	repositories: string[],
+	identities: string[],
+};
 
 export type Language = "en" | "de";
 
@@ -68,9 +115,16 @@ export type Preferences = {
 	time: TimeFormat,
 };
 
+export type Problem = "notFound" | "unreadable";
+
 export type Progress = {
 	id: string,
 	percent: number,
+};
+
+export type RepositoryProblem = {
+	path: string,
+	problem: Problem,
 };
 
 export type Scheme = "system" | "light" | "dark";

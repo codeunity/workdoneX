@@ -191,7 +191,8 @@ fn find(folder: &Path, home: Option<&Path>, token: &CancellationToken) -> Result
     while let Some(dir) = pending.pop() {
         token.check()?;
         let entries: Vec<_> = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries.flatten().collect(),
+            // On Windows a lost network drive repeats its error forever, so stop at the first one.
+            Ok(entries) => entries.map_while(std::result::Result::ok).collect(),
             Err(_) if dir == folder => return Err(Error::Folder),
             Err(_) => continue,
         };
@@ -292,7 +293,8 @@ fn command(program: &str, repository: &Path) -> Command {
     let mut command = Command::new(program);
     // Hooks run with variables that point git at their own repository.
     for (name, _) in std::env::vars_os() {
-        let text = name.to_string_lossy();
+        // Windows ignores the case of these names.
+        let text = name.to_string_lossy().to_ascii_uppercase();
         if text.starts_with("GIT_") && text != "GIT_CONFIG_GLOBAL" && text != "GIT_CONFIG_SYSTEM" {
             command.env_remove(&name);
         }

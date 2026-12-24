@@ -8,6 +8,7 @@ import { commands, type Commands } from "./ipc";
 import { errorCode } from "./errors";
 import type { Preferences } from "./bindings";
 import { About, useUpdate } from "./About";
+import { AddRepositories, useGitSetup } from "./Git";
 
 const scopes = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth"] as const;
 type Scope = (typeof scopes)[number];
@@ -183,6 +184,7 @@ export function App({ api = commands }: { api?: Commands }) {
     mutationFn: (preferences: Preferences) => api.save(preferences),
   });
   const appUpdate = useUpdate(api);
+  const git = useGitSetup(api);
   const prefs = query.data;
   useEffect(() => {
     if (!prefs) return;
@@ -259,9 +261,18 @@ export function App({ api = commands }: { api?: Commands }) {
             <Icon name="calendar" />
             {format.formatRange(start, end)}
           </div>
-          <div className="flex items-center justify-center gap-2 h-[35vh] text-muted">
-            <Icon name="calendar" />
-            {t("empty")}
+          <div className="flex h-[35vh] flex-col items-center justify-center gap-3 text-muted">
+            {git.data?.repositories.length === 0 ? (
+              <AddRepositories primary api={api} />
+            ) : git.data ? (
+              t("repos.count", { count: git.data.repositories.length })
+            ) : (
+              git.isError && (
+                <p className="text-danger" role="alert">
+                  {t("errors." + errorCode(git.error))}
+                </p>
+              )
+            )}
           </div>
         </section>
       </main>

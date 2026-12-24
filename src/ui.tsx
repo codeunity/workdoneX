@@ -11,6 +11,7 @@ const paths = {
   about: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 12v4m0-8v.3",
   update: "M12 4v11m-5-5 5 5 5-5M5 20h14",
   close: "M6 6l12 12M18 6 6 18",
+  folder: "M3 6h6l2 2h10v11H3z",
   calendar,
   week: calendar + "M7 15h10",
   month: calendar + "M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1",
@@ -35,12 +36,35 @@ export function Icon({ name }: { name: keyof typeof paths }) {
 const navStyle =
   "flex min-h-[34px] w-full shrink-0 items-center gap-[11px] rounded-[7px] border border-transparent px-2.5 py-1.5 text-left text-muted hover:bg-tint aria-pressed:bg-accent-soft aria-pressed:font-[550] aria-pressed:text-ink";
 
-export function ActionButton(props: ComponentProps<typeof Button>) {
+export function ActionButton({
+  primary,
+  ...props
+}: ComponentProps<typeof Button> & { primary?: boolean }) {
   return (
     <Button
       {...props}
-      className="rounded-[7px] border border-line-strong px-2.5 py-1.5 text-[13px] hover:bg-tint"
+      className={`shrink-0 rounded-[7px] border px-2.5 py-1.5 text-[13px] aria-disabled:cursor-default aria-disabled:opacity-50 ${
+        primary
+          ? "border-transparent bg-accent font-medium text-canvas not-aria-disabled:enabled:hover:opacity-90"
+          : "border-line-strong hover:bg-tint"
+      }`}
     />
+  );
+}
+
+export const dialogBackdrop = "fixed inset-0 bg-overlay";
+export const dialogPopup =
+  "fixed inset-0 m-auto overflow-hidden rounded-[15px] border border-edge bg-dialog shadow-panel";
+
+export function DialogClose() {
+  const { t } = useTranslation();
+  return (
+    <Dialog.Close
+      aria-label={t("close")}
+      className="absolute right-3 top-3 grid size-8 place-items-center rounded-[7px] hover:bg-tint"
+    >
+      <Icon name="close" />
+    </Dialog.Close>
   );
 }
 
@@ -79,16 +103,11 @@ export function SettingsDialog({
             {t("settings")}
           </Dialog.Trigger>
           <Dialog.Portal>
-            <Dialog.Backdrop className="fixed inset-0 bg-overlay" />
-            <Dialog.Popup className="fixed inset-0 m-auto h-[min(740px,90vh)] w-[min(1120px,94vw)] overflow-hidden rounded-[15px] border border-edge bg-dialog shadow-panel">
+            <Dialog.Backdrop className={dialogBackdrop} />
+            <Dialog.Popup className={`${dialogPopup} h-[min(740px,90vh)] w-[min(1120px,94vw)]`}>
               <Dialog.Title className="sr-only">{t("settings")}</Dialog.Title>
               {children(payload)}
-              <Dialog.Close
-                aria-label={t("close")}
-                className="absolute right-3 top-3 grid size-8 place-items-center rounded-[7px] hover:bg-tint"
-              >
-                <Icon name="close" />
-              </Dialog.Close>
+              <DialogClose />
             </Dialog.Popup>
           </Dialog.Portal>
         </>

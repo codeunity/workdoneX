@@ -29,10 +29,14 @@ const en = {
   search: "Search",
   none: "No matching settings",
   errors: { ...errors.en, unknown: "Something went wrong." },
-  probe: {
-    start: "Test connection",
-    cancel: "Cancel",
-    done: "Completed",
+  update: {
+    checking: "Checking for updates…",
+    current: "Up to date",
+    available: "{{version}} available",
+    install: "Update",
+    installing: "Updating…",
+    unchecked: "Cannot check for updates.",
+    retry: "Retry",
   },
 };
 const de: typeof en = {
@@ -62,10 +66,14 @@ const de: typeof en = {
   search: "Suchen",
   none: "Keine passenden Einstellungen",
   errors: { ...errors.de, unknown: "Ein Fehler ist aufgetreten." },
-  probe: {
-    start: "Verbindung testen",
-    cancel: "Abbrechen",
-    done: "Abgeschlossen",
+  update: {
+    checking: "Suche nach Updates…",
+    current: "Auf dem neuesten Stand",
+    available: "{{version}} verfügbar",
+    install: "Aktualisieren",
+    installing: "Wird aktualisiert…",
+    unchecked: "Updates können nicht geprüft werden.",
+    retry: "Erneut versuchen",
   },
 };
 export const language = navigator.language.startsWith("de") ? "de" : "en";

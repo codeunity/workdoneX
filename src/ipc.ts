@@ -19,6 +19,10 @@ export const commands = {
     unwrap(await wire.savePreferences(value));
   },
   version: () => wire.appVersion(),
+  checkUpdate: async () => unwrap(await wire.checkUpdate()),
+  installUpdate: async () => {
+    unwrap(await wire.installUpdate());
+  },
   probe: async (id: string, receive: (event: Progress) => void) => {
     const progress = new Channel<Progress>();
     progress.onmessage = receive;

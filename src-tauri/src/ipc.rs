@@ -14,6 +14,7 @@ enum CommandError {
     Busy,
     Cancelled,
     Disconnected,
+    Update,
 }
 
 impl From<workdonex_core::Error> for CommandError {
@@ -27,6 +28,12 @@ impl From<workdonex_core::Error> for CommandError {
             Error::Cancelled => Self::Cancelled,
             Error::Disconnected => Self::Disconnected,
         }
+    }
+}
+
+impl From<tauri_plugin_updater::Error> for CommandError {
+    fn from(_: tauri_plugin_updater::Error) -> Self {
+        Self::Update
     }
 }
 
@@ -47,6 +54,56 @@ struct Progress {
 #[tauri::command]
 fn app_version(app: tauri::AppHandle) -> String {
     app.package_info().version.to_string()
+}
+
+/// On macOS the updater replaces the folder of an executable that is not in an app bundle.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn in_app_bundle(executable: &std::path::Path) -> bool {
+    executable
+        .parent()
+        .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
+        && executable
+            .ancestors()
+            .nth(3)
+            .and_then(|app| app.extension())
+            .is_some_and(|extension| extension == "app")
+}
+
+/// Finds nothing in development and unbundled builds, so they never replace themselves.
+async fn find_update(
+    app: &tauri::AppHandle,
+) -> tauri_plugin_updater::Result<Option<tauri_plugin_updater::Update>> {
+    use tauri_plugin_updater::UpdaterExt;
+    let executable = std::env::current_exe()?;
+    if cfg!(debug_assertions) || (cfg!(target_os = "macos") && !in_app_bundle(&executable)) {
+        return Ok(None);
+    }
+    let timeout = std::time::Duration::from_secs(30);
+    app.updater_builder()
+        .executable_path(executable)
+        // Limits the check only. The download fails when no data arrives for this long.
+        .timeout(timeout)
+        .configure_client(move |client| client.read_timeout(timeout))
+        // By default Windows hides the window before it starts the installer. If the installer
+        // is blocked, the app would keep running without a window.
+        .on_before_exit(|| {})
+        .build()?
+        .check()
+        .await
+}
+
+/// Returns the version of the available update.
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> Result<Option<String>, CommandError> {
+    Ok(find_update(&app).await?.map(|update| update.version))
+}
+
+/// Restarts the app when it succeeds.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle) -> Result<(), CommandError> {
+    let update = find_update(&app).await?.ok_or(CommandError::Update)?;
+    update.download_and_install(|_, _| {}, || {}).await?;
+    app.restart()
 }
 
 #[tauri::command]
@@ -96,6 +153,8 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
         .commands(tauri_specta::collect_commands![
             app_version,
+            check_update,
+            install_update,
             run_probe,
             cancel,
             preferences,
@@ -110,6 +169,17 @@ mod tests {
     fn preserves_startup_failure() {
         let storage = Storage(Err(workdonex_core::Error::NewerDatabase));
         assert_eq!(storage.get().err(), Some(CommandError::NewerDatabase));
+    }
+    #[test]
+    fn updates_only_app_bundles() {
+        let bundled = |path| in_app_bundle(std::path::Path::new(path));
+        assert!(bundled(
+            "/Applications/workdoneX.app/Contents/MacOS/workdonex"
+        ));
+        assert!(!bundled("/code/target/debug/workdonex"));
+        assert!(!bundled("/code/Contents/MacOS/workdonex"));
+        assert!(!bundled("/code/x.app/Contents/MacOS/debug/workdonex"));
+        assert!(!bundled("workdonex"));
     }
     #[test]
     fn bindings_are_current() {

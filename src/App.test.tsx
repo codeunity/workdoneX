@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockCommands } from "./mock";
 import { App, range } from "./App";
+import type { Commands } from "./ipc";
 
 afterEach(() => {
   cleanup();
@@ -68,8 +69,7 @@ it("navigates settings, translates, changes scheme and restores focus", async ()
     await waitFor(() => expect(document.documentElement.classList.contains("dark")).toBe(dark));
   }
   await user.click(screen.getByRole("button", { name: "Über" }));
-  await user.click(screen.getByRole("button", { name: "Verbindung testen" }));
-  await screen.findByText("Abgeschlossen");
+  await screen.findByText("Auf dem neuesten Stand");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(trigger));
   expect(mockCommands.save).toHaveBeenLastCalledWith({
@@ -78,4 +78,74 @@ it("navigates settings, translates, changes scheme and restores focus", async ()
     date: "medium",
     time: "24",
   });
+});
+
+function open(api: Partial<Commands>) {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <App api={{ ...mockCommands, ...api }} />
+    </QueryClientProvider>,
+  );
+  return userEvent.setup();
+}
+
+it("offers an update in the sidebar and installs it once", async () => {
+  const installUpdate = vi.fn(async () => {});
+  const user = open({ checkUpdate: async () => "0.2.0", installUpdate });
+  const row = await screen.findByRole("button", { name: "0.2.0 available" });
+  row.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByText("workdoneX 0.1.0");
+  await user.click(screen.getByRole("button", { name: "Update" }));
+  await screen.findByText("Updating…");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(document.activeElement).toBe(row));
+  await user.click(row);
+  await screen.findByText("Updating…");
+  expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  expect(installUpdate).toHaveBeenCalledOnce();
+});
+
+it("reports a failed installation and lets the user try again", async () => {
+  const installUpdate = vi.fn(async () => {
+    throw { code: "update" };
+  });
+  const user = open({ checkUpdate: async () => "0.2.0", installUpdate });
+  await user.click(await screen.findByRole("button", { name: "0.2.0 available" }));
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("The update failed.");
+  await user.click(screen.getByRole("button", { name: "Update" }));
+  await waitFor(() => expect(installUpdate).toHaveBeenCalledTimes(2));
+});
+
+it("installs an update when the app cannot open its data", async () => {
+  const installUpdate = vi.fn(async () => {});
+  const user = open({
+    preferences: async () => {
+      throw { code: "storage" };
+    },
+    checkUpdate: async () => "0.2.0",
+    installUpdate,
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot access local data.");
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  await waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+});
+
+it("reports a failed check quietly and retries on request", async () => {
+  const checkUpdate = vi.fn<Commands["checkUpdate"]>(async () => null);
+  checkUpdate.mockRejectedValueOnce({ code: "update" });
+  const user = open({ checkUpdate });
+  await user.click(await screen.findByRole("button", { name: "Settings" }));
+  await user.click(screen.getByRole("button", { name: "About" }));
+  await screen.findByText("Cannot check for updates.");
+  expect(checkUpdate).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByText("Up to date");
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });

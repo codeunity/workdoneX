@@ -7,7 +7,7 @@ import { Icon, NavButton, SettingsDialog } from "./ui";
 import { commands, type Commands } from "./ipc";
 import { errorCode } from "./errors";
 import type { Preferences } from "./bindings";
-import { Probe } from "./Probe";
+import { About, useUpdate } from "./About";
 
 const scopes = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth"] as const;
 type Scope = (typeof scopes)[number];
@@ -28,18 +28,22 @@ export function range(scope: Scope, now = new Date()) {
 }
 const pages = ["general", "appearance", "about"] as const;
 function Settings({
+  initialPage,
+  appUpdate,
   prefs,
   saveError,
   update,
   api,
 }: {
+  initialPage: (typeof pages)[number];
+  appUpdate: ReturnType<typeof useUpdate>;
   prefs: Preferences;
   saveError: unknown;
   update: (p: Preferences) => void;
   api: Commands;
 }) {
   const { t } = useTranslation();
-  const [page, setPage] = useState<(typeof pages)[number]>("general");
+  const [page, setPage] = useState(initialPage);
   const [search, setSearch] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const visible = pages.filter((key) => t(key).toLowerCase().includes(search.trim().toLowerCase()));
@@ -156,7 +160,7 @@ function Settings({
               </div>
             </>
           )}
-          {page === "about" && <Probe api={api} />}
+          {page === "about" && <About api={api} update={appUpdate} prefs={prefs} />}
         </section>
       </article>
     </div>
@@ -178,6 +182,7 @@ export function App({ api = commands }: { api?: Commands }) {
     scope: { id: "settings" },
     mutationFn: (preferences: Preferences) => api.save(preferences),
   });
+  const appUpdate = useUpdate(api);
   const prefs = query.data;
   useEffect(() => {
     if (!prefs) return;
@@ -201,6 +206,8 @@ export function App({ api = commands }: { api?: Commands }) {
           <p className="mb-3 text-danger" role="alert">
             {t("errors." + errorCode(query.error))}
           </p>
+          {/* An update may be the only way to repair this. */}
+          <About api={api} update={appUpdate} prefs={{ language, date: "medium" }} />
         </section>
       </main>
     );
@@ -229,16 +236,20 @@ export function App({ api = commands }: { api?: Commands }) {
         ))}
         <hr className="mt-auto mb-2 border-line" />
 
-        <SettingsDialog>
-          <Settings
-            api={api}
-            prefs={prefs}
-            saveError={save.error}
-            update={(p) => {
-              client.setQueryData(queryKey, p);
-              save.mutate(p);
-            }}
-          />
+        <SettingsDialog update={appUpdate.check.data}>
+          {(page) => (
+            <Settings
+              initialPage={page}
+              appUpdate={appUpdate}
+              api={api}
+              prefs={prefs}
+              saveError={save.error}
+              update={(p) => {
+                client.setQueryData(queryKey, p);
+                save.mutate(p);
+              }}
+            />
+          )}
         </SettingsDialog>
       </aside>
       <main className="overflow-auto">

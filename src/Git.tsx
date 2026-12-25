@@ -43,7 +43,11 @@ function useGitChange(api: Commands) {
       await client.cancelQueries({ queryKey: ["git"] });
       // A stopped check brings back its last result, which may name authors of removed repositories.
       if (untrack?.length) void client.resetQueries({ queryKey: ["git", "authors"] });
-      void client.invalidateQueries({ queryKey: ["git"] });
+      // The new setup changes the key of the commits, which makes them read again on its own.
+      void client.invalidateQueries({
+        queryKey: ["git"],
+        predicate: ({ queryKey }) => queryKey[1] !== "commits",
+      });
       client.setQueryData(["git", "setup"], setup);
     },
   });

@@ -148,6 +148,8 @@ it("hides the commits of a removed repository even if reading fails", async () =
   await user.keyboard("{Escape}");
   await screen.findByRole("alert");
   expect(screen.queryByText("Draw the chart")).toBeNull();
+  // Once for each setup.
+  expect(commits).toHaveBeenCalledTimes(2);
 });
 
 it("says why there are no commits", async () => {

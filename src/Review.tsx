@@ -45,7 +45,7 @@ export function Review({
       <div className="mt-4 flex flex-wrap gap-2.5 text-[13px]">
         <div className="flex w-[290px] items-center justify-between rounded-[7px] border border-line-strong">
           <IconButton icon="previous" aria-label={t("previousDates")} onClick={() => step(-1)} />
-          <span className="flex items-center gap-[9px]">
+          <span aria-live="polite" className="flex items-center gap-[9px]">
             <Icon name="calendar" />
             {new Intl.DateTimeFormat(prefs.language, { dateStyle: prefs.date }).formatRange(
               start,

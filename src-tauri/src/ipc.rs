@@ -2,7 +2,7 @@ use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use workdonex_core::{
     git::{self, Author, FoundRepository, GitChange, GitSetup, RepositoryProblem},
-    operations::Operations,
+    operations::{CancellationToken, Operations},
     preferences::{Language, Preferences},
 };
 
@@ -192,6 +192,24 @@ async fn pick_folder(window: tauri::WebviewWindow) -> Result<Option<String>, Com
     .await
 }
 
+/// Runs git work on the stored setup until it is done or cancelled.
+async fn git_work<T: Send + 'static>(
+    app: tauri::AppHandle,
+    id: String,
+    work: impl FnOnce(GitSetup, &CancellationToken) -> workdonex_core::Result<T> + Send + 'static,
+) -> Result<T, CommandError> {
+    use tauri::Manager;
+    blocking(move || {
+        let storage = app.state::<Storage>();
+        let stores = storage.get()?;
+        // Reading the setup may wait for the database. Register first, so that cancelling works.
+        app.state::<Operations>()
+            .run(&id, |token| work(stores.git_setup()?, &token))
+            .map_err(Into::into)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn scan_folder(
     app: tauri::AppHandle,
@@ -199,17 +217,9 @@ async fn scan_folder(
     folder: String,
 ) -> Result<Vec<FoundRepository>, CommandError> {
     use tauri::Manager;
-    blocking(move || {
-        let home = app.path().home_dir().ok();
-        let storage = app.state::<Storage>();
-        let stores = storage.get()?;
-        // Reading the setup may wait for the database. Register first, so that cancelling works.
-        app.state::<Operations>()
-            .run(&id, |token| {
-                let identities = stores.git_setup()?.identities;
-                git::scan(folder.as_ref(), home.as_deref(), &identities, &token)
-            })
-            .map_err(Into::into)
+    let home = app.path().home_dir().ok();
+    git_work(app, id, move |setup, token| {
+        git::scan(folder.as_ref(), home.as_deref(), &setup.identities, token)
     })
     .await
 }
@@ -217,23 +227,17 @@ async fn scan_folder(
 #[tauri::command]
 async fn repository_problems(
     app: tauri::AppHandle,
+    id: String,
 ) -> Result<Vec<RepositoryProblem>, CommandError> {
-    use tauri::Manager;
-    blocking(move || {
-        let setup = app.state::<Storage>().get()?.git_setup()?;
-        git::problems(&setup.repositories).map_err(Into::into)
+    git_work(app, id, |setup, token| {
+        git::problems(&setup.repositories, token)
     })
     .await
 }
 
 #[tauri::command]
-async fn commit_authors(app: tauri::AppHandle) -> Result<Vec<Author>, CommandError> {
-    use tauri::Manager;
-    blocking(move || {
-        let setup = app.state::<Storage>().get()?.git_setup()?;
-        git::authors(&setup).map_err(Into::into)
-    })
-    .await
+async fn commit_authors(app: tauri::AppHandle, id: String) -> Result<Vec<Author>, CommandError> {
+    git_work(app, id, |setup, token| git::authors(&setup, token)).await
 }
 
 pub fn commands() -> tauri_specta::Builder<tauri::Wry> {

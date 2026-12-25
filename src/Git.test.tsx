@@ -447,6 +447,52 @@ it("does not suggest authors of a repository removed while they were loading", a
   expect(screen.queryByRole("option")).toBeNull();
 });
 
+it("forgets the authors of a removed repository even if the next check never finishes", async () => {
+  const commitAuthors = vi
+    .fn<Commands["commitAuthors"]>()
+    .mockResolvedValueOnce([{ name: "Eve", email: "eve@example.com" }])
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockRejectedValue({ code: "gitMissing" });
+  const { user } = open({ repositories: ["/code/app"], identities: [] }, { commitAuthors });
+  const suggestions = async () => {
+    const field = await screen.findByRole("combobox", { name: "Email address" });
+    await user.clear(field);
+    await user.type(field, "eve");
+    return screen.queryAllByRole("option").length;
+  };
+  await openGitSettings(user);
+  expect(await suggestions()).toBe(1);
+  // Closes the suggestions, which hide everything around them.
+  await user.tab();
+  await click(user, "Remove /code/app");
+  await waitFor(() => expect(commitAuthors).toHaveBeenCalledTimes(2));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await openGitSettings(user);
+  await waitFor(() => expect(commitAuthors).toHaveBeenCalledTimes(3));
+  expect(await suggestions()).toBe(0);
+});
+
+it("stops the checks of the old setup and of closed settings", async () => {
+  const repositoryProblems = vi.fn<Commands["repositoryProblems"]>(() => new Promise(() => {}));
+  const commitAuthors = vi.fn<Commands["commitAuthors"]>(() => new Promise(() => {}));
+  const { user, cancel } = open(
+    { repositories: ["/code/app", "/code/next"], identities: [] },
+    { repositoryProblems, commitAuthors },
+  );
+  const ids = (round: number) =>
+    [repositoryProblems, commitAuthors].map((check) => check.mock.calls[round]![0]);
+  const cancelled = () => vi.mocked(cancel).mock.calls.map(([id]) => id);
+  await openGitSettings(user);
+  expect(cancelled()).toEqual([]);
+  await click(user, "Remove /code/app");
+  await waitFor(() => expect(commitAuthors).toHaveBeenCalledTimes(2));
+  expect(cancelled().sort()).toEqual(ids(0).sort());
+  expect(new Set([...ids(0), ...ids(1)]).size).toBe(4);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(cancelled().sort()).toEqual([...ids(0), ...ids(1)].sort()));
+});
+
 it("removes one row per double click and keeps the focus in the list", async () => {
   const { user, changeGitSetup } = open({
     repositories: ["/code/app", "/code/next"],

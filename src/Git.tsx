@@ -12,14 +12,26 @@ export function useGitSetup(api: Commands) {
   return useQuery({ queryKey: ["git", "setup"], queryFn: () => api.gitSetup(), retry: false });
 }
 
+// Goes on elsewhere after the page reloads, as old work may still run.
+let started = Date.now();
+
+/** Runs git work that stops when nobody waits for its result any more. */
+function untilAborted<T>(api: Commands, signal: AbortSignal, work: (id: string) => Promise<T>) {
+  const id = `git-${++started}`;
+  signal.addEventListener("abort", () => void api.cancel(id));
+  return work(id);
+}
+
 /** The setup shown changes only after it was stored. */
 function useGitChange(api: Commands) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (change: Partial<GitChange>) => api.changeGitSetup(change),
-    onSuccess: async (setup) => {
-      // Invalidating alone would reuse a first read that started before the change.
+    onSuccess: async (setup, { untrack }) => {
+      // Stops the checks of the old setup. Invalidating alone would reuse their first results.
       await client.cancelQueries({ queryKey: ["git"] });
+      // A stopped check brings back its last result, which may name authors of removed repositories.
+      if (untrack?.length) void client.resetQueries({ queryKey: ["git", "authors"] });
       void client.invalidateQueries({ queryKey: ["git"] });
       client.setQueryData(["git", "setup"], setup);
     },
@@ -126,9 +138,6 @@ export function AddRepositories({
   );
 }
 
-// Goes on elsewhere after the page reloads, as an old scan may still run.
-let scans = Date.now();
-
 function Selection({
   api,
   folder,
@@ -144,12 +153,8 @@ function Selection({
   const setup = useGitSetup(api);
   const scan = useQuery({
     queryKey: ["scan", folder],
-    queryFn: ({ signal }) => {
-      const id = `scan-${++scans}`;
-      // Closing the dialog aborts the query.
-      signal.addEventListener("abort", () => void api.cancel(id));
-      return api.scanFolder(id, folder);
-    },
+    // Closing the dialog aborts the query.
+    queryFn: ({ signal }) => untilAborted(api, signal, (id) => api.scanFolder(id, folder)),
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -333,7 +338,7 @@ export function GitSettings({ api }: { api: Commands }) {
   const change = useGitChange(api);
   const problems = useQuery({
     queryKey: ["git", "problems"],
-    queryFn: () => api.repositoryProblems(),
+    queryFn: ({ signal }) => untilAborted(api, signal, api.repositoryProblems),
     retry: false,
   });
   if (!setup.data) return setup.isError ? <Alert error={setup.error} /> : null;
@@ -431,7 +436,7 @@ function AddIdentity({
   // Suggestions are a convenience. Typing works without them.
   const authors = useQuery({
     queryKey: ["git", "authors"],
-    queryFn: () => api.commitAuthors(),
+    queryFn: ({ signal }) => untilAborted(api, signal, api.commitAuthors),
     retry: false,
   });
   // Git accepts addresses without an @, so a suggested one may lack it.

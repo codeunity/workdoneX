@@ -118,8 +118,7 @@ pub fn scan(
     identities: &BTreeSet<String>,
     token: &CancellationToken,
 ) -> Result<Vec<FoundRepository>> {
-    let mut found = each(&find(folder, home, token)?, |checkout| {
-        token.check()?;
+    let mut found = each(&find(folder, home, token)?, token, |checkout| {
         inspect(checkout, identities)
     })?;
     found.sort_by(|a, b| {
@@ -133,9 +132,12 @@ pub fn scan(
 }
 
 /// Lists the tracked repositories that cannot be used.
-pub fn problems(repositories: &BTreeSet<String>) -> Result<Vec<RepositoryProblem>> {
+pub fn problems(
+    repositories: &BTreeSet<String>,
+    token: &CancellationToken,
+) -> Result<Vec<RepositoryProblem>> {
     let paths: Vec<_> = repositories.iter().collect();
-    let checked = each(&paths, |path| {
+    let checked = each(&paths, token, |path| {
         let folder = Path::new(path);
         let problem = if !folder.try_exists().unwrap_or(true) {
             Problem::NotFound
@@ -153,9 +155,9 @@ pub fn problems(repositories: &BTreeSet<String>) -> Result<Vec<RepositoryProblem
 }
 
 /// Suggests further identities: authors of the past year, names of saved identities first.
-pub fn authors(setup: &GitSetup) -> Result<Vec<Author>> {
+pub fn authors(setup: &GitSetup, token: &CancellationToken) -> Result<Vec<Author>> {
     let paths: Vec<_> = setup.repositories.iter().collect();
-    let logs = each(&paths, |path| {
+    let logs = each(&paths, token, |path| {
         git(Path::new(path), &with(&LAST_YEAR, &["--format=%an%x00%ae"]))
     })?;
     let mut own = HashSet::new();
@@ -336,8 +338,13 @@ fn command(program: &str, repository: &Path) -> Command {
     command
 }
 
-/// Runs the work for several items at once and keeps their order.
-fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R> + Sync) -> Result<Vec<R>> {
+/// Runs the work for several items at once and keeps their order. Starts no further item once
+/// cancelled.
+fn each<T: Sync, R: Send>(
+    items: &[T],
+    token: &CancellationToken,
+    work: impl Fn(&T) -> Result<R> + Sync,
+) -> Result<Vec<R>> {
     let next = AtomicUsize::new(0);
     let worker = || {
         let mut done = Vec::new();
@@ -346,6 +353,7 @@ fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> Result<R> + Sync) ->
             let Some(item) = items.get(index) else {
                 return Ok(done);
             };
+            token.check()?;
             done.push((index, work(item)?));
         }
     };
@@ -581,7 +589,7 @@ mod tests {
         let tracked: BTreeSet<_> = ["empty", "broken", &former, "outer/damaged", "deleted"]
             .map(|name| f.text(name))
             .into();
-        let mut listed: Vec<_> = problems(&tracked)
+        let mut listed: Vec<_> = problems(&tracked, &CancellationToken::default())
             .unwrap()
             .into_iter()
             .map(|p| (p.path, p.problem))
@@ -617,7 +625,7 @@ mod tests {
             repositories: [f.text("app"), f.text("broken")].into(),
             identities: set(&["zoe@example.net"]),
         };
-        let suggested = authors(&setup).unwrap();
+        let suggested = authors(&setup, &CancellationToken::default()).unwrap();
         let emails: Vec<_> = suggested.iter().map(|a| a.email.as_str()).collect();
         assert_eq!(emails, ["zoe@example.com", BEN]);
         assert_eq!(suggested[0].name, "Zoë");
@@ -633,11 +641,37 @@ mod tests {
         );
         assert_eq!(scan_with(&f.path("deleted"), None, &[]), Err(Error::Folder));
         let operations = Operations::default();
-        let result = operations.run("scan", |token| {
-            operations.cancel("scan");
-            scan(&f.path(""), None, &set(&[]), &token)
+        let setup = GitSetup {
+            repositories: [f.text("app")].into(),
+            ..GitSetup::default()
+        };
+        operations
+            .run("git", |token| {
+                operations.cancel("git");
+                let scanned = scan(&f.path(""), None, &set(&[]), &token);
+                assert_eq!(scanned, Err(Error::Cancelled));
+                let checked = problems(&setup.repositories, &token);
+                assert_eq!(checked, Err(Error::Cancelled));
+                assert_eq!(authors(&setup, &token), Err(Error::Cancelled));
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn starts_nothing_new_once_cancelled() {
+        let operations = Operations::default();
+        let started = AtomicUsize::new(0);
+        let result = operations.run("git", |token| {
+            each(&[(); WORKERS * 4], &token, |()| {
+                started.fetch_add(1, Ordering::Relaxed);
+                operations.cancel("git");
+                Ok(())
+            })
         });
         assert_eq!(result, Err(Error::Cancelled));
+        // Each worker may already have begun its first item.
+        assert!(started.into_inner() <= WORKERS);
     }
 
     #[test]

@@ -21,8 +21,8 @@ export const commands = {
 	/** Returns nothing when the user cancels. */
 	pickFolder: (options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("pick_folder", undefined, options)),
 	scanFolder: (id: string, folder: string, options?: InvokeOptions) => typedError<FoundRepository_Serialize[], CommandError>(__TAURI_INVOKE("scan_folder", { id, folder }, options)),
-	repositoryProblems: (options?: InvokeOptions) => typedError<RepositoryProblem[], CommandError>(__TAURI_INVOKE("repository_problems", undefined, options)),
-	commitAuthors: (options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", undefined, options)),
+	repositoryProblems: (id: string, options?: InvokeOptions) => typedError<RepositoryProblem[], CommandError>(__TAURI_INVOKE("repository_problems", { id }, options)),
+	commitAuthors: (id: string, options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", { id }, options)),
 };
 
 /** Built-in Tauri events */

@@ -109,7 +109,8 @@ export function AddRepositories({ api, primary }: { api: Commands; primary?: boo
   );
 }
 
-let scans = 0;
+// Goes on elsewhere after the page reloads, as an old scan may still run.
+let scans = Date.now();
 
 function Selection({
   api,

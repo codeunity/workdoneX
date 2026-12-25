@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type Query } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Commands } from "./ipc";
 import type { Author, GitChange, GitSetup } from "./bindings";
@@ -33,6 +33,12 @@ export function useCommits(api: Commands, setup: GitSetup, firstDay: string, las
   });
 }
 
+/** All git queries but the commits. A new setup changes their key, which stops and restarts them. */
+const checks = {
+  queryKey: ["git"],
+  predicate: ({ queryKey }: Query) => queryKey[1] !== "commits",
+};
+
 /** The setup shown changes only after it was stored. */
 function useGitChange(api: Commands) {
   const client = useQueryClient();
@@ -40,14 +46,10 @@ function useGitChange(api: Commands) {
     mutationFn: (change: Partial<GitChange>) => api.changeGitSetup(change),
     onSuccess: async (setup, { untrack }) => {
       // Stops the checks of the old setup. Invalidating alone would reuse their first results.
-      await client.cancelQueries({ queryKey: ["git"] });
+      await client.cancelQueries(checks);
       // A stopped check brings back its last result, which may name authors of removed repositories.
       if (untrack?.length) void client.resetQueries({ queryKey: ["git", "authors"] });
-      // The new setup changes the key of the commits, which makes them read again on its own.
-      void client.invalidateQueries({
-        queryKey: ["git"],
-        predicate: ({ queryKey }) => queryKey[1] !== "commits",
-      });
+      void client.invalidateQueries(checks);
       client.setQueryData(["git", "setup"], setup);
     },
   });

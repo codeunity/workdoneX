@@ -152,6 +152,28 @@ it("hides the commits of a removed repository even if reading fails", async () =
   expect(commits).toHaveBeenCalledTimes(2);
 });
 
+it("goes on reading when a change leaves the setup as it was", async () => {
+  let finish = () => {};
+  const commits = vi.fn<Commands["commits"]>(async () => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return { commits: week, unreadable: [] };
+  });
+  const changeGitSetup = vi.fn<Commands["changeGitSetup"]>(async () => setup);
+  const { user } = open({ commits, changeGitSetup });
+  await screen.findByText("Reading commits…");
+  await user.click(await button("Settings"));
+  await user.click(await button("Git"));
+  await user.type(
+    await screen.findByRole("combobox", { name: "Email address" }),
+    "anna@example.com{Enter}",
+  );
+  await waitFor(() => expect(changeGitSetup).toHaveBeenCalledOnce());
+  await user.keyboard("{Escape}");
+  finish();
+  await screen.findByText("Cap retries");
+  expect(commits).toHaveBeenCalledOnce();
+});
+
 it("says why there are no commits", async () => {
   const { commits } = open({ gitSetup: async () => ({ ...setup, identities: [] }) });
   await screen.findByText("Add your email address in Settings → Git to see your commits.");

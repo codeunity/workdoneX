@@ -27,6 +27,15 @@ export function range(scope: Scope, now = new Date()) {
   const month = now.getMonth() - (scope === "month" ? 0 : 1);
   return [new Date(now.getFullYear(), month, 1), new Date(now.getFullYear(), month + 1, 0)];
 }
+/** Changes at midnight. Asks the clock, as a timer may stand still while the computer sleeps. */
+function useToday() {
+  const [today, setToday] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const timer = setInterval(() => setToday(new Date().toDateString()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return new Date(today);
+}
 const pages = ["general", "appearance", "git", "about"] as const;
 function Settings({
   initialPage,
@@ -174,6 +183,7 @@ function Settings({
 export function App({ api = commands }: { api?: Commands }) {
   const { t } = useTranslation();
   const [scope, setScope] = useState<Scope>("today");
+  const today = useToday();
   const client = useQueryClient();
   const queryKey = ["preferences"];
   const query = useQuery({
@@ -223,7 +233,7 @@ export function App({ api = commands }: { api?: Commands }) {
       </main>
     );
   if (!prefs) return null;
-  const [start, end] = range(scope);
+  const [start, end] = range(scope, today);
   const format = new Intl.DateTimeFormat(prefs.language, {
     dateStyle: prefs.date,
   });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup } from "@testing-library/react";
+import { act, render, screen, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockCommands } from "./mock";
@@ -9,6 +9,7 @@ import type { Commands } from "./ipc";
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -261,4 +262,17 @@ it("reports a failed check quietly and retries on request", async () => {
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Up to date");
   expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+it("moves today on at midnight", async () => {
+  vi.useFakeTimers({
+    toFake: ["Date", "setInterval", "clearInterval"],
+    now: new Date(2026, 0, 31, 23, 59),
+  });
+  open({
+    preferences: async () => ({ language: "en", scheme: "light", date: "medium", time: "24" }),
+  });
+  await screen.findByText("Jan 31, 2026");
+  act(() => void vi.advanceTimersByTime(60_000));
+  screen.getByText("Feb 1, 2026");
 });

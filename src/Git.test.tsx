@@ -208,6 +208,34 @@ it("keeps the selection when saving fails", async () => {
   await screen.findByText("1 repository");
 });
 
+it("stays open and unchanged while saving, so that a failure is seen", async () => {
+  const { user, changeGitSetup } = open(
+    { repositories: ["/code/api"], identities: ["anna@example.com"] },
+    { scanFolder: async () => [repository("/code/app")] },
+  );
+  let fail = () => {};
+  changeGitSetup.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject({ code: "storage" }))),
+  );
+  await openGitSettings(user);
+  await click(user, "Add repositories");
+  await user.click(await box(/app/));
+  await click(user, "Add 1");
+  await user.click(await box(/app/));
+  expect((await box(/app/)).checked).toBe(true);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  fail();
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot access local data.");
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+  screen.getByRole("dialog", { name: "Settings" });
+  await click(user, "Add repositories");
+  await box(/app/);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("selects all visible repositories only", async () => {
   const { user, changeGitSetup } = open(
     { repositories: [], identities: ["anna@example.com"] },

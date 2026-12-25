@@ -135,6 +135,8 @@ function Selection({
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    // A failed scan has no data and would otherwise start again by itself.
+    refetchOnWindowFocus: false,
   });
   const [search, setSearch] = useState("");
   const [ticks, setTicks] = useState<Record<string, boolean>>({});

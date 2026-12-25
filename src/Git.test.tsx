@@ -193,6 +193,21 @@ it("explains a failed scan and tries again", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it("does not repeat a failed scan when the window is shown again", async () => {
+  const scanFolder = vi.fn<Commands["scanFolder"]>(async () => {
+    throw { code: "folder" };
+  });
+  const gitSetup = vi.fn<Commands["gitSetup"]>(async () => ({ repositories: [], identities: [] }));
+  const { user } = open({ repositories: [], identities: [] }, { scanFolder, gitSetup });
+  await click(user, "Add repositories");
+  await screen.findByRole("alert");
+  const reads = gitSetup.mock.calls.length;
+  window.dispatchEvent(new Event("visibilitychange"));
+  // Other queries do read again.
+  await waitFor(() => expect(gitSetup.mock.calls.length).toBeGreaterThan(reads));
+  expect(scanFolder).toHaveBeenCalledOnce();
+});
+
 it("keeps the selection when saving fails", async () => {
   const { user, changeGitSetup } = open(
     { repositories: [], identities: ["anna@example.com"] },

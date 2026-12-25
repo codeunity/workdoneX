@@ -10,6 +10,8 @@ const en = {
   lastWeek: "Last week",
   month: "This month",
   lastMonth: "Last month",
+  previousDates: "Previous dates",
+  nextDates: "Next dates",
   review: "Work review",
   settings: "Settings",
   close: "Close",
@@ -59,6 +61,13 @@ const en = {
     email: "Email address",
     addIdentity: "Add",
   },
+  commits: {
+    all: "All repositories",
+    reading: "Reading commits…",
+    none: "No commits",
+    noIdentities: "Add your email address in Settings → Git to see your commits.",
+    unreadable: "Cannot be read: {{names}}",
+  },
   errors: { ...errors.en, unknown: "Something went wrong." },
   update: {
     checking: "Checking for updates…",
@@ -77,6 +86,8 @@ const de: typeof en = {
   lastWeek: "Letzte Woche",
   month: "Dieser Monat",
   lastMonth: "Letzter Monat",
+  previousDates: "Vorheriger Zeitraum",
+  nextDates: "Nächster Zeitraum",
   review: "Arbeitsübersicht",
   settings: "Einstellungen",
   close: "Schließen",
@@ -125,6 +136,14 @@ const de: typeof en = {
     identitiesHint: "Commits mit diesen Adressen zählen als deine.",
     email: "E-Mail-Adresse",
     addIdentity: "Hinzufügen",
+  },
+  commits: {
+    all: "Alle Repositorys",
+    reading: "Commits werden gelesen…",
+    none: "Keine Commits",
+    noIdentities:
+      "Füge unter Einstellungen → Git deine E-Mail-Adresse hinzu, um deine Commits zu sehen.",
+    unreadable: "Nicht lesbar: {{names}}",
   },
   errors: { ...errors.de, unknown: "Ein Fehler ist aufgetreten." },
   update: {

@@ -1,10 +1,10 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type Query } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Commands } from "./ipc";
-import type { Author, GitChange } from "./bindings";
+import type { Author, GitChange, GitSetup } from "./bindings";
 import { errorCode } from "./errors";
 import { ActionButton, DialogClose, Icon, dialogBackdrop, dialogPopup } from "./ui";
 
@@ -22,6 +22,23 @@ function untilAborted<T>(api: Commands, signal: AbortSignal, work: (id: string) 
   return work(id);
 }
 
+/** The user's own commits from the first to the last day (YYYY-MM-DD). */
+export function useCommits(api: Commands, setup: GitSetup, firstDay: string, lastDay: string) {
+  return useQuery({
+    // The core reads the stored setup. In the key, it keeps the commits of an older one from showing.
+    queryKey: ["git", "commits", setup, firstDay, lastDay],
+    queryFn: ({ signal }) => untilAborted(api, signal, (id) => api.commits(id, firstDay, lastDay)),
+    enabled: setup.identities.length > 0,
+    retry: false,
+  });
+}
+
+/** All git queries but the commits. A new setup changes their key, which stops and restarts them. */
+const checks = {
+  queryKey: ["git"],
+  predicate: ({ queryKey }: Query) => queryKey[1] !== "commits",
+};
+
 /** The setup shown changes only after it was stored. */
 function useGitChange(api: Commands) {
   const client = useQueryClient();
@@ -29,10 +46,10 @@ function useGitChange(api: Commands) {
     mutationFn: (change: Partial<GitChange>) => api.changeGitSetup(change),
     onSuccess: async (setup, { untrack }) => {
       // Stops the checks of the old setup. Invalidating alone would reuse their first results.
-      await client.cancelQueries({ queryKey: ["git"] });
+      await client.cancelQueries(checks);
       // A stopped check brings back its last result, which may name authors of removed repositories.
       if (untrack?.length) void client.resetQueries({ queryKey: ["git", "authors"] });
-      void client.invalidateQueries({ queryKey: ["git"] });
+      void client.invalidateQueries(checks);
       client.setQueryData(["git", "setup"], setup);
     },
   });
@@ -42,6 +59,8 @@ function split(path: string) {
   const end = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return { name: path.slice(end + 1) || path, parent: path.slice(0, Math.max(end, 0)) };
 }
+
+export const repositoryName = (path: string) => split(path).name;
 
 /** Turns a calendar date (YYYY-MM-DD) into words such as "yesterday" or "3 days ago". */
 export function ago(date: string, language: string, now = new Date()) {
@@ -55,7 +74,7 @@ export function ago(date: string, language: string, now = new Date()) {
   return format.format(-Math.floor(days / 365), "year");
 }
 
-function Alert({ error }: { error: unknown }) {
+export function Alert({ error }: { error: unknown }) {
   const { t } = useTranslation();
   return (
     <p className="text-danger" role="alert">
@@ -64,7 +83,7 @@ function Alert({ error }: { error: unknown }) {
   );
 }
 
-function RepositoryName({ path }: { path: string }) {
+export function RepositoryName({ path }: { path: string }) {
   const { name, parent } = split(path);
   return (
     <span className="mr-auto min-w-0">

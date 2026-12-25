@@ -59,7 +59,8 @@ tooling, no CI workflows.
   **assignment** (manual decision or rule result). Assignments live in the durable DB, so rebuilding the index never
   loses them. Manual wins; zero or several matching projects → Unassigned, with the reason kept.
 - Readers know their format only. They never assign projects or decide what is billed.
-- Git is read live, without an index: 61 repositories take about 1.5 s with 8 processes at once.
+- Git is read live, without an index: 61 repositories take about 1.5 s for a scan and 1 s for the commits of a
+  month, with 8 processes at once. Line counts (`--numstat`) would take 6 s, so they are not read.
 - Later, with agent sessions: an incremental index, not read-on-demand. `~/.claude/projects` alone is ~1000
   files, ~2 GB.
 
@@ -83,9 +84,10 @@ tooling, no CI workflows.
 
 ### Commits
 
-- Placed at **author date** (`%aI`) in the reporting timezone; committer date kept for diagnostics. Commits add no
-  duration. Deduplicated by full object ID; every repository association kept.
-- `--since` filters by committer date, and git sorts by it. A rebase renews that date, so compare author dates.
+- Placed at **author date** in the timezone of the computer. Commits add no duration. Deduplicated
+  by full object ID; every repository association kept.
+- `--since` filters by committer date, and git sorts by it. A rebase renews that date, so compare author dates
+  and leave only the start of a range to git.
   It also stops at the first older commit: newer ones behind a branch tip with an old committer date are missed.
   `--since-as-filter` (git 2.37) finds them but reads the whole history.
 - Known misses: work on an amend day, effort of a cherry-pick, hosted squash merges (the original commit dates

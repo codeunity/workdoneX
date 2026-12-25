@@ -5,7 +5,7 @@ use rusqlite::TransactionBehavior;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::{AtomicUsize, Ordering},
@@ -14,15 +14,15 @@ use std::{
 const SETTING: &str = "git";
 /// More processes at once no longer make a scan faster.
 const WORKERS: usize = 8;
-const LAST_YEAR: [&str; 6] = [
+const LOG: [&str; 5] = [
     "log",
     // Settings may ask for another encoding.
     "--encoding=UTF-8",
     "--no-show-signature",
     "--branches",
     "--remotes",
-    "--since=1.year",
 ];
+const LAST_YEAR: &str = "--since=1.year";
 
 /// What the user tracks: main checkouts by path and author addresses, both sorted.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -70,6 +70,24 @@ pub struct RepositoryProblem {
 pub struct Author {
     pub name: String,
     pub email: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct Commit {
+    pub hash: String,
+    /// When it was written, in local time (YYYY-MM-DDTHH:MM:SS).
+    pub time: String,
+    pub subject: String,
+    /// All tracked repositories that have it, as clones share their commits.
+    pub repositories: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Type)]
+pub struct Commits {
+    /// Oldest first.
+    pub commits: Vec<Commit>,
+    /// Tracked repositories whose commits are missing here.
+    pub unreadable: Vec<String>,
 }
 
 impl Stores {
@@ -158,7 +176,10 @@ pub fn problems(
 pub fn authors(setup: &GitSetup, token: &CancellationToken) -> Result<Vec<Author>> {
     let paths: Vec<_> = setup.repositories.iter().collect();
     let logs = each(&paths, token, |path| {
-        git(Path::new(path), &with(&LAST_YEAR, &["--format=%an%x00%ae"]))
+        git(
+            Path::new(path),
+            &with(&LOG, &[LAST_YEAR, "--format=%an%x00%ae"]),
+        )
     })?;
     let mut own = HashSet::new();
     let mut others = BTreeMap::new();
@@ -184,6 +205,78 @@ pub fn authors(setup: &GitSetup, token: &CancellationToken) -> Result<Vec<Author
             email,
         })
         .collect())
+}
+
+/// The user's own commits of these local days (YYYY-MM-DD), the last one included.
+pub fn commits(
+    setup: &GitSetup,
+    first_day: &str,
+    last_day: &str,
+    token: &CancellationToken,
+) -> Result<Commits> {
+    if !is_day(first_day) || !is_day(last_day) {
+        return Err(Error::InvalidInput);
+    }
+    // Git compares the commit date, which a rebase renews. So a later commit may be work of these
+    // days, and only the start can be left to git. Without a time it would take the current one.
+    let since = format!("--since={first_day}T00:00:00");
+    let args = with(
+        &LOG,
+        &[
+            &since,
+            "--date=format-local:%Y-%m-%dT%H:%M:%S",
+            "--format=%H%x00%ad%x00%ae%x00%s",
+        ],
+    );
+    let paths: Vec<_> = setup.repositories.iter().collect();
+    let logs = each(&paths, token, |path| git(Path::new(path), &args))?;
+    let mut unreadable = Vec::new();
+    let mut found: HashMap<&str, Commit> = HashMap::new();
+    for (path, log) in paths.into_iter().zip(&logs) {
+        let Some(log) = log else {
+            unreadable.push(path.clone());
+            continue;
+        };
+        for line in log.lines() {
+            let mut fields = line.splitn(4, '\0');
+            let (Some(hash), Some(time), Some(email), Some(subject)) =
+                (fields.next(), fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            let day = time.split('T').next().unwrap_or_default();
+            if !(first_day..=last_day).contains(&day)
+                || !address(email).is_some_and(|email| setup.identities.contains(&email))
+            {
+                continue;
+            }
+            found
+                .entry(hash)
+                .or_insert_with(|| Commit {
+                    hash: hash.to_owned(),
+                    time: time.to_owned(),
+                    subject: subject.to_owned(),
+                    repositories: Vec::new(),
+                })
+                .repositories
+                .push(path.clone());
+        }
+    }
+    let mut commits: Vec<_> = found.into_values().collect();
+    commits.sort_by(|a, b| (&a.time, &a.hash).cmp(&(&b.time, &b.hash)));
+    Ok(Commits {
+        commits,
+        unreadable,
+    })
+}
+
+/// Days in this form sort by date.
+fn is_day(text: &str) -> bool {
+    text.len() == 10
+        && text.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
 }
 
 /// Folders with a `.git` entry. Does not look inside them.
@@ -243,7 +336,10 @@ fn inspect(checkout: &Path, identities: &BTreeSet<String>) -> Result<FoundReposi
     };
     let Some(log) = git(
         &path,
-        &with(&LAST_YEAR, &["--date=short-local", "--format=%ae%x00%ad"]),
+        &with(
+            &LOG,
+            &[LAST_YEAR, "--date=short-local", "--format=%ae%x00%ad"],
+        ),
     )?
     else {
         return Ok(unreadable(&path));
@@ -632,6 +728,83 @@ mod tests {
     }
 
     #[test]
+    fn lists_own_commits_by_the_day_they_were_written() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        let own = |author_days, commit_days| {
+            f.commit("app", "Anna <Anna@Example.com>", author_days, commit_days)
+        };
+        own(9, 9);
+        let first = own(6, 6);
+        // Written before these days and rebased on one of them.
+        own(8, 4);
+        f.commit("app", "Eve <eve@example.com>", 4, 4);
+        let last = own(4, 4);
+        own(3, 3);
+        // Written on one of these days and rebased after them.
+        let rebased = own(5, 0);
+
+        let setup = GitSetup {
+            repositories: [f.text("app")].into(),
+            identities: set(&[ANNA]),
+        };
+        let found = commits(&setup, &first, &last, &CancellationToken::default()).unwrap();
+        let days: Vec<_> = found.commits.iter().map(|c| &c.time[..10]).collect();
+        assert_eq!(days, [first, rebased, last]);
+    }
+
+    #[test]
+    fn lists_a_commit_of_two_clones_once_and_names_unreadable_repositories() {
+        let f = Fixture::new();
+        for name in ["app", "broken"] {
+            f.repository(name, ANNA);
+        }
+        std::fs::remove_file(f.path("broken/.git/HEAD")).unwrap();
+        let day = f.commit("app", "Anna <anna@example.com>", 0, 0);
+        let cloned = command("git", &f.path(""))
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .args(["clone", "--quiet", "app", "clone"])
+            .status()
+            .unwrap();
+        assert!(cloned.success());
+
+        let setup = GitSetup {
+            repositories: ["app", "broken", "clone"].map(|name| f.text(name)).into(),
+            identities: set(&[ANNA]),
+        };
+        let expected = Commits {
+            commits: vec![Commit {
+                hash: f.git("app", &["rev-parse", "HEAD"]),
+                time: f.git(
+                    "app",
+                    &["log", "--date=iso-strict-local", "--format=%ad", "-1"],
+                )[..19]
+                    .to_owned(),
+                subject: "work".to_owned(),
+                repositories: vec![f.text("app"), f.text("clone")],
+            }],
+            unreadable: vec![f.text("broken")],
+        };
+        assert_eq!(
+            commits(&setup, &day, &day, &CancellationToken::default()),
+            Ok(expected)
+        );
+    }
+
+    #[test]
+    fn accepts_only_calendar_days() {
+        for day in ["", "2026-1-1", "2026-01-01T00", "yesterday!", "2026/01/01"] {
+            let found = commits(
+                &GitSetup::default(),
+                day,
+                "2026-01-01",
+                &CancellationToken::default(),
+            );
+            assert_eq!(found, Err(Error::InvalidInput), "{day}");
+        }
+    }
+
+    #[test]
     fn reports_missing_git_unreadable_folders_and_cancellation() {
         let f = Fixture::new();
         f.repository("app", ANNA);
@@ -653,6 +826,8 @@ mod tests {
                 let checked = problems(&setup.repositories, &token);
                 assert_eq!(checked, Err(Error::Cancelled));
                 assert_eq!(authors(&setup, &token), Err(Error::Cancelled));
+                let read = commits(&setup, "2026-01-01", "2026-01-01", &token);
+                assert_eq!(read, Err(Error::Cancelled));
                 Ok(())
             })
             .unwrap();

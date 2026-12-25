@@ -31,6 +31,8 @@ export const commands = {
   scanFolder: async (id: string, folder: string) => unwrap(await wire.scanFolder(id, folder)),
   repositoryProblems: async (id: string) => unwrap(await wire.repositoryProblems(id)),
   commitAuthors: async (id: string) => unwrap(await wire.commitAuthors(id)),
+  commits: async (id: string, firstDay: string, lastDay: string) =>
+    unwrap(await wire.commits(id, firstDay, lastDay)),
   version: () => wire.appVersion(),
   checkUpdate: async () => unwrap(await wire.checkUpdate()),
   installUpdate: async () => {

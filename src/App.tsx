@@ -8,25 +8,11 @@ import { commands, type Commands } from "./ipc";
 import { errorCode } from "./errors";
 import type { Preferences } from "./bindings";
 import { About, useUpdate } from "./About";
-import { AddRepositories, GitSettings, useGitSetup } from "./Git";
+import { GitSettings } from "./Git";
+import { Review } from "./Review";
+import { quickDates, type Scope } from "./scope";
 
-const scopes = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth"] as const;
-type Scope = (typeof scopes)[number];
 const schemes = ["system", "light", "dark"] as const;
-export function range(scope: Scope, now = new Date()) {
-  const day = (offset: number) =>
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-  if (scope === "today" || scope === "yesterday") {
-    const date = day(scope === "today" ? 0 : -1);
-    return [date, date];
-  }
-  if (scope === "week" || scope === "lastWeek") {
-    const start = (-(now.getDay() + 6) % 7) - (scope === "week" ? 0 : 7);
-    return [day(start), day(start + 6)];
-  }
-  const month = now.getMonth() - (scope === "month" ? 0 : 1);
-  return [new Date(now.getFullYear(), month, 1), new Date(now.getFullYear(), month + 1, 0)];
-}
 /** Changes at midnight. Asks the clock, as a timer may stand still while the computer sleeps. */
 function useToday() {
   const [today, setToday] = useState(() => new Date().toDateString());
@@ -182,7 +168,7 @@ function Settings({
 
 export function App({ api = commands }: { api?: Commands }) {
   const { t } = useTranslation();
-  const [scope, setScope] = useState<Scope>("today");
+  const [scope, setScope] = useState<Scope>(quickDates[0]);
   const today = useToday();
   const client = useQueryClient();
   const queryKey = ["preferences"];
@@ -200,8 +186,6 @@ export function App({ api = commands }: { api?: Commands }) {
     onSuccess: (_, stored) => client.setQueryData(queryKey, stored),
   });
   const appUpdate = useUpdate(api);
-  const git = useGitSetup(api);
-  const heading = useRef<HTMLHeadingElement>(null);
   // Shows a choice at once. If it cannot be stored, the stored one comes back.
   const prefs = save.isPending ? save.variables : query.data;
   useEffect(() => {
@@ -233,10 +217,6 @@ export function App({ api = commands }: { api?: Commands }) {
       </main>
     );
   if (!prefs) return null;
-  const [start, end] = range(scope, today);
-  const format = new Intl.DateTimeFormat(prefs.language, {
-    dateStyle: prefs.date,
-  });
   return (
     <div className="grid h-screen grid-cols-[218px_1fr] max-[1050px]:grid-cols-[184px_1fr]">
       <aside className="flex flex-col overflow-auto border-r border-line bg-sidebar px-3 pb-3.5">
@@ -245,12 +225,12 @@ export function App({ api = commands }: { api?: Commands }) {
           workdoneX
         </div>
         <small className="mx-2.5 mt-[7px] mb-1.5 text-xs text-muted">{t("dates")}</small>
-        {scopes.map((key, i) => (
+        {quickDates.map(({ key, unit, offset }) => (
           <NavButton
-            icon={i < 2 ? "calendar" : i < 4 ? "week" : "month"}
+            icon={unit === "day" ? "calendar" : unit}
             key={key}
-            aria-pressed={scope === key}
-            onClick={() => setScope(key)}
+            aria-pressed={scope.unit === unit && scope.offset === offset}
+            onClick={() => setScope({ unit, offset })}
           >
             {t(key)}
           </NavButton>
@@ -271,29 +251,7 @@ export function App({ api = commands }: { api?: Commands }) {
         </SettingsDialog>
       </aside>
       <main className="overflow-auto">
-        <section className="mx-auto max-w-[1180px] px-[clamp(22px,3.8%,48px)] py-[23px] max-[1050px]:p-5">
-          <h1 ref={heading} tabIndex={-1} className="text-[23px] font-[650] tracking-[-0.6px]">
-            {t("review")}
-          </h1>
-          <div className="mt-4 flex w-fit items-center gap-[9px] rounded-[7px] border border-line-strong px-2.5 py-1.5 text-[13px]">
-            <Icon name="calendar" />
-            {format.formatRange(start, end)}
-          </div>
-          <div className="flex h-[35vh] flex-col items-center justify-center gap-3 text-muted">
-            {git.data ? (
-              <AddRepositories primary api={api} afterSave={heading}>
-                {git.data.repositories.length > 0 &&
-                  t("repos.count", { count: git.data.repositories.length })}
-              </AddRepositories>
-            ) : (
-              git.isError && (
-                <p className="text-danger" role="alert">
-                  {t("errors." + errorCode(git.error))}
-                </p>
-              )
-            )}
-          </div>
-        </section>
+        <Review api={api} prefs={prefs} scope={scope} setScope={setScope} today={today} />
       </main>
     </div>
   );

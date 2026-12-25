@@ -17,6 +17,7 @@ export const mockCommands = {
   scanFolder: vi.fn<Commands["scanFolder"]>(async () => []),
   repositoryProblems: vi.fn<Commands["repositoryProblems"]>(async () => []),
   commitAuthors: vi.fn<Commands["commitAuthors"]>(async () => []),
+  commits: vi.fn<Commands["commits"]>(async () => ({ commits: [], unreadable: [] })),
   version: async () => "0.1.0",
   checkUpdate: vi.fn<Commands["checkUpdate"]>(async () => null),
   installUpdate: vi.fn<Commands["installUpdate"]>(async () => {}),

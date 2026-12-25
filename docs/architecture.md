@@ -84,8 +84,8 @@ tooling, no CI workflows.
 
 ### Commits
 
-- Placed at **author date** (`%aI`) in the reporting timezone; committer date kept for diagnostics. Commits add no
-  duration. Deduplicated by full object ID; every repository association kept.
+- Placed at **author date** in the timezone of the computer. Commits add no duration. Deduplicated
+  by full object ID; every repository association kept.
 - `--since` filters by committer date, and git sorts by it. A rebase renews that date, so compare author dates
   and leave only the start of a range to git.
   It also stops at the first older commit: newer ones behind a branch tip with an old committer date are missed.

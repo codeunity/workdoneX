@@ -154,7 +154,7 @@ function RepositoryFilter({
             <Combobox.Empty className="px-3 py-2 text-muted empty:hidden">
               {t("repos.noMatch")}
             </Combobox.Empty>
-            <Combobox.List className="overflow-auto p-1 empty:hidden">
+            <Combobox.List aria-label={t("repos.title")} className="overflow-auto p-1 empty:hidden">
               {(path: string) => (
                 <Combobox.Item
                   key={path}
@@ -208,9 +208,8 @@ function CommitList({
   lastDay: string;
 }) {
   const { t } = useTranslation();
-  const hasIdentities = setup.identities.length > 0;
-  const query = useCommits(api, firstDay, lastDay, hasIdentities);
-  if (!hasIdentities)
+  const query = useCommits(api, setup, firstDay, lastDay);
+  if (setup.identities.length === 0)
     return (
       <Empty>
         <p>{t("commits.noIdentities")}</p>

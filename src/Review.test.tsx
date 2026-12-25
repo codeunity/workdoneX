@@ -121,12 +121,33 @@ it("filters by repository without reading again", async () => {
   expect(filter.textContent).toBe("2 repositories");
   await user.click(screen.getByRole("option", { name: "All repositories" }));
   expect(filter.textContent).toBe("All repositories");
-  const selected = within(screen.getByRole("listbox")).getAllByRole("option", { selected: true });
+  const selected = within(screen.getByRole("listbox", { name: "Repositories" })).getAllByRole(
+    "option",
+    { selected: true },
+  );
   expect(selected.map((option) => option.textContent)).toEqual(["All repositories"]);
   expect(shown()).toHaveLength(6);
   await user.keyboard("{Escape}");
   await waitFor(() => expect(document.activeElement).toBe(filter));
   expect(commits).toHaveBeenCalledOnce();
+});
+
+it("hides the commits of a removed repository even if reading fails", async () => {
+  const commits = vi.fn<Commands["commits"]>(async () => ({ commits: week, unreadable: [] }));
+  let stored = setup;
+  const { user } = open({
+    commits,
+    gitSetup: async () => stored,
+    changeGitSetup: async () => (stored = { ...setup, repositories: ["/code/api"] }),
+  });
+  await screen.findByText("Draw the chart");
+  await user.click(await button("Settings"));
+  await user.click(await button("Git"));
+  commits.mockRejectedValue({ code: "gitMissing" });
+  await user.click(await button("Remove /code/web"));
+  await user.keyboard("{Escape}");
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Draw the chart")).toBeNull();
 });
 
 it("says why there are no commits", async () => {

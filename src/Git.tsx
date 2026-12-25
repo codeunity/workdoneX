@@ -4,7 +4,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Commands } from "./ipc";
-import type { Author, GitChange } from "./bindings";
+import type { Author, GitChange, GitSetup } from "./bindings";
 import { errorCode } from "./errors";
 import { ActionButton, DialogClose, Icon, dialogBackdrop, dialogPopup } from "./ui";
 
@@ -23,11 +23,12 @@ function untilAborted<T>(api: Commands, signal: AbortSignal, work: (id: string) 
 }
 
 /** The user's own commits from the first to the last day (YYYY-MM-DD). */
-export function useCommits(api: Commands, firstDay: string, lastDay: string, enabled: boolean) {
+export function useCommits(api: Commands, setup: GitSetup, firstDay: string, lastDay: string) {
   return useQuery({
-    queryKey: ["git", "commits", firstDay, lastDay],
+    // The core reads the stored setup. In the key, it keeps the commits of an older one from showing.
+    queryKey: ["git", "commits", setup, firstDay, lastDay],
     queryFn: ({ signal }) => untilAborted(api, signal, (id) => api.commits(id, firstDay, lastDay)),
-    enabled,
+    enabled: setup.identities.length > 0,
     retry: false,
   });
 }

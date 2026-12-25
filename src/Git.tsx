@@ -363,10 +363,20 @@ export function GitSettings({ api }: { api: Commands }) {
           <Alert error={change.error} />
         </div>
       )}
-      {problems.isError && <Alert error={problems.error} />}
+      {problems.isError && (
+        <div className="mx-3 mb-3 flex items-center justify-between gap-3">
+          <Alert error={problems.error} />
+          <ActionButton onClick={() => void problems.refetch()}>{t("retry")}</ActionButton>
+        </div>
+      )}
       <div className="mx-3 mb-3 flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">{t("repos.title")}</h2>
         <div className="flex items-center gap-3">
+          {repositories.length > 0 && problems.isFetching && (
+            <span className="text-[13px] text-muted" role="status">
+              {t("repos.checking")}
+            </span>
+          )}
           <AddRepositories api={api} />
         </div>
       </div>

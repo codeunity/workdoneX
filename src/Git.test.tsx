@@ -347,6 +347,24 @@ it("marks missing repositories and removes them on request, also in German", asy
   screen.getByRole("button", { name: "Repositorys hinzufügen" });
 });
 
+it("shows that repositories are being checked and repeats a failed check", async () => {
+  let finish = () => {};
+  const repositoryProblems = vi.fn<Commands["repositoryProblems"]>(async () => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return [{ path: "/code/app", problem: "unreadable" }];
+  });
+  repositoryProblems.mockRejectedValueOnce({ code: "gitMissing" });
+  const { user } = open({ repositories: ["/code/app"], identities: [] }, { repositoryProblems });
+  await openGitSettings(user);
+  expect((await screen.findByRole("alert")).textContent).toContain("Git was not found");
+  await click(user, "Retry");
+  expect((await screen.findByRole("status")).textContent).toBe("Checking repositories…");
+  finish();
+  await screen.findByText("Cannot be read");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("adds a suggested author and a typed address", async () => {
   const { user, changeGitSetup } = open(
     { repositories: ["/code/app"], identities: [] },

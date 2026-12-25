@@ -246,7 +246,20 @@ fn inspect(checkout: &Path, identities: &BTreeSet<String>) -> Result<FoundReposi
     else {
         return Ok(unreadable(&path));
     };
-    let email = git(&path, &["config", "user.email"])?.and_then(|email| address(&email));
+    let configured = git(
+        &path,
+        &["config", "--get-regexp", r"^(author|user)\.email$"],
+    )?
+    .unwrap_or_default();
+    // The last value counts.
+    let last = |key| {
+        let mut lines = configured.lines().rev();
+        lines
+            .find_map(|line| line.strip_prefix(key))
+            .and_then(address)
+    };
+    // Git prefers the address that is only for authors.
+    let email = last("author.email ").or_else(|| last("user.email "));
     let last_commit = log
         .lines()
         .filter_map(|line| line.split_once('\0'))
@@ -520,6 +533,21 @@ mod tests {
                 (f.text("a-none"), None, Some(ANNA)),
             ]
         );
+    }
+
+    #[test]
+    fn offers_the_address_that_git_uses_for_authors() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.git("app", &["config", "author.email", "Old@example.com"]);
+        f.git(
+            "app",
+            &["config", "--add", "author.email", "Ben@example.com"],
+        );
+        f.git("app", &["commit", "--quiet", "--allow-empty", "-m", "work"]);
+        let found = f.scan(&[]);
+        assert_eq!(found[0].email.as_deref(), Some(BEN));
+        assert!(found[0].last_commit.is_some());
     }
 
     #[test]

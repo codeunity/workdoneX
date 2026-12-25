@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,33 +64,59 @@ function RepositoryName({ path }: { path: string }) {
   );
 }
 
-/** The button and the dialog behind it: folder, repositories, identities. */
-export function AddRepositories({ api, primary }: { api: Commands; primary?: boolean }) {
+/**
+ * The button and the dialog behind it: folder, repositories, identities.
+ * Children replace the button. The dialog stays and moves the focus to `afterSave` in the end.
+ */
+export function AddRepositories({
+  api,
+  primary,
+  afterSave,
+  children,
+}: {
+  api: Commands;
+  primary?: boolean;
+  afterSave?: RefObject<HTMLElement | null>;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [folder, setFolder] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const finalFocus = useRef<HTMLElement>(null);
   const pick = useMutation({ mutationFn: () => api.pickFolder(), onSuccess: setFolder });
+  const change = useGitChange(api);
+  const close = (saved: boolean) => {
+    finalFocus.current = (saved && afterSave?.current) || button.current;
+    setFolder(null);
+    change.reset();
+  };
   return (
     <>
-      <ActionButton
-        ref={button}
-        primary={primary}
-        disabled={pick.isPending}
-        focusableWhenDisabled
-        onClick={() => pick.mutate()}
+      {children || (
+        <ActionButton
+          ref={button}
+          primary={primary}
+          disabled={pick.isPending}
+          focusableWhenDisabled
+          onClick={() => pick.mutate()}
+        >
+          {t("repos.add")}
+        </ActionButton>
+      )}
+      {!children && pick.isError && <Alert error={pick.error} />}
+      <Dialog.Root
+        open={folder !== null}
+        // Stays open while saving, so that a failure is always seen.
+        onOpenChange={(open) => !open && !change.isPending && close(false)}
       >
-        {t("repos.add")}
-      </ActionButton>
-      {pick.isError && <Alert error={pick.error} />}
-      <Dialog.Root open={folder !== null} onOpenChange={(open) => !open && setFolder(null)}>
         <Dialog.Portal>
           <Dialog.Backdrop forceRender className={dialogBackdrop} />
           <Dialog.Popup
-            finalFocus={button}
+            finalFocus={finalFocus}
             className={`${dialogPopup} flex h-[min(640px,88vh)] w-[min(620px,92vw)] flex-col`}
           >
             {folder !== null && (
-              <Selection api={api} folder={folder} close={() => setFolder(null)} />
+              <Selection api={api} folder={folder} change={change} close={() => close(true)} />
             )}
             <DialogClose />
           </Dialog.Popup>
@@ -100,12 +126,22 @@ export function AddRepositories({ api, primary }: { api: Commands; primary?: boo
   );
 }
 
-let scans = 0;
+// Goes on elsewhere after the page reloads, as an old scan may still run.
+let scans = Date.now();
 
-function Selection({ api, folder, close }: { api: Commands; folder: string; close: () => void }) {
+function Selection({
+  api,
+  folder,
+  change,
+  close,
+}: {
+  api: Commands;
+  folder: string;
+  change: ReturnType<typeof useGitChange>;
+  close: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const setup = useGitSetup(api);
-  const change = useGitChange(api);
   const scan = useQuery({
     queryKey: ["scan", folder],
     queryFn: ({ signal }) => {
@@ -117,6 +153,8 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
+    // A failed scan has no data and would otherwise start again by itself.
+    refetchOnWindowFocus: false,
   });
   const [search, setSearch] = useState("");
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
@@ -163,99 +201,104 @@ function Selection({ api, folder, close }: { api: Commands; folder: string; clos
           {confirming ? t("repos.identitiesHint") : folder}
         </p>
       </header>
-      {confirming ? (
-        <ul className="flex-1 overflow-auto p-2">
-          {emails.map((email, index) => (
-            <li key={email}>
-              <label className={rowStyle}>
-                <input
-                  // A held Enter key must not go from "Next" straight to "Add".
-                  autoFocus={index === 0}
-                  type="checkbox"
-                  className={checkboxStyle}
-                  checked={!declined.includes(email)}
-                  onChange={(e) =>
-                    setDeclined(
-                      e.target.checked
-                        ? declined.filter((other) => other !== email)
-                        : [...declined, email],
-                    )
-                  }
-                />
-                <span className="truncate font-medium">{email}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      ) : rows.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted">
-          {scan.isFetching ? (
-            <p role="status">{t("repos.scanning")}</p>
-          ) : scan.isError ? (
-            <>
-              <Alert error={scan.error} />
-              <ActionButton onClick={() => void scan.refetch()}>{t("retry")}</ActionButton>
-            </>
-          ) : (
-            <p role="status">{t("repos.empty")}</p>
-          )}
-        </div>
-      ) : (
-        <>
-          <label className="flex items-center gap-[9px] border-b border-line px-5 py-2.5 text-muted focus-within:border-accent">
-            <Icon name="search" />
-            <input
-              autoFocus
-              className="min-w-0 flex-1 text-ink outline-none"
-              type="search"
-              value={search}
-              aria-label={t("repos.search")}
-              placeholder={t("repos.search")}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <div className="flex items-center justify-between px-5 py-2 text-xs text-muted">
-            <label className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                className={checkboxStyle}
-                disabled={selectable.length === 0}
-                checked={selectable.length > 0 && selectable.every((row) => ticked(row.path))}
-                onChange={(e) =>
-                  setTicks({
-                    ...ticks,
-                    ...Object.fromEntries(selectable.map((row) => [row.path, e.target.checked])),
-                  })
-                }
-              />
-              {t("repos.all")}
-            </label>
-            {t("repos.lastCommit")}
-          </div>
-          <ul className="flex-1 overflow-auto px-2 pb-2">
-            {visible.map((row) => (
-              <li key={row.path}>
+      {/* What is being saved cannot change. Browsers keep a fieldset as wide as its longest line. */}
+      <fieldset disabled={change.isPending} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {confirming ? (
+          <ul className="flex-1 overflow-auto p-2">
+            {emails.map((email, index) => (
+              <li key={email}>
                 <label className={rowStyle}>
                   <input
+                    // A held Enter key must not go from "Next" straight to "Add".
+                    autoFocus={index === 0}
                     type="checkbox"
                     className={checkboxStyle}
-                    disabled={!row.readable}
-                    checked={ticked(row.path)}
-                    onChange={(e) => setTicks({ ...ticks, [row.path]: e.target.checked })}
+                    checked={!declined.includes(email)}
+                    onChange={(e) =>
+                      setDeclined(
+                        e.target.checked
+                          ? declined.filter((other) => other !== email)
+                          : [...declined, email],
+                      )
+                    }
                   />
-                  <RepositoryName path={row.path} />
-                  <span className="shrink-0 text-[13px] text-muted">
-                    {!row.readable
-                      ? t("repos.unreadable")
-                      : row.lastCommit && ago(row.lastCommit, i18n.language)}
-                  </span>
+                  <span className="truncate font-medium">{email}</span>
                 </label>
               </li>
             ))}
-            {visible.length === 0 && <li className="px-3 py-2 text-muted">{t("repos.noMatch")}</li>}
           </ul>
-        </>
-      )}
+        ) : rows.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted">
+            {scan.isFetching ? (
+              <p role="status">{t("repos.scanning")}</p>
+            ) : scan.isError ? (
+              <>
+                <Alert error={scan.error} />
+                <ActionButton onClick={() => void scan.refetch()}>{t("retry")}</ActionButton>
+              </>
+            ) : (
+              <p role="status">{t("repos.empty")}</p>
+            )}
+          </div>
+        ) : (
+          <>
+            <label className="flex items-center gap-[9px] border-b border-line px-5 py-2.5 text-muted focus-within:border-accent">
+              <Icon name="search" />
+              <input
+                autoFocus
+                className="min-w-0 flex-1 text-ink outline-none"
+                type="search"
+                value={search}
+                aria-label={t("repos.search")}
+                placeholder={t("repos.search")}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <div className="flex items-center justify-between px-5 py-2 text-xs text-muted">
+              <label className="flex items-center gap-3">
+                <input
+                  type="checkbox"
+                  className={checkboxStyle}
+                  disabled={selectable.length === 0}
+                  checked={selectable.length > 0 && selectable.every((row) => ticked(row.path))}
+                  onChange={(e) =>
+                    setTicks({
+                      ...ticks,
+                      ...Object.fromEntries(selectable.map((row) => [row.path, e.target.checked])),
+                    })
+                  }
+                />
+                {t("repos.all")}
+              </label>
+              {t("repos.lastCommit")}
+            </div>
+            <ul className="flex-1 overflow-auto px-2 pb-2">
+              {visible.map((row) => (
+                <li key={row.path}>
+                  <label className={rowStyle}>
+                    <input
+                      type="checkbox"
+                      className={checkboxStyle}
+                      disabled={!row.readable}
+                      checked={ticked(row.path)}
+                      onChange={(e) => setTicks({ ...ticks, [row.path]: e.target.checked })}
+                    />
+                    <RepositoryName path={row.path} />
+                    <span className="shrink-0 text-[13px] text-muted">
+                      {!row.readable
+                        ? t("repos.unreadable")
+                        : row.lastCommit && ago(row.lastCommit, i18n.language)}
+                    </span>
+                  </label>
+                </li>
+              ))}
+              {visible.length === 0 && (
+                <li className="px-3 py-2 text-muted">{t("repos.noMatch")}</li>
+              )}
+            </ul>
+          </>
+        )}
+      </fieldset>
       {rows.length > 0 && (
         <footer className="flex items-center gap-2 border-t border-line px-5 py-3">
           <div className="mr-auto">{change.isError && <Alert error={change.error} />}</div>
@@ -320,10 +363,20 @@ export function GitSettings({ api }: { api: Commands }) {
           <Alert error={change.error} />
         </div>
       )}
-      {problems.isError && <Alert error={problems.error} />}
+      {problems.isError && (
+        <div className="mx-3 mb-3 flex items-center justify-between gap-3">
+          <Alert error={problems.error} />
+          <ActionButton onClick={() => void problems.refetch()}>{t("retry")}</ActionButton>
+        </div>
+      )}
       <div className="mx-3 mb-3 flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">{t("repos.title")}</h2>
         <div className="flex items-center gap-3">
+          {repositories.length > 0 && problems.isFetching && (
+            <span className="text-[13px] text-muted" role="status">
+              {t("repos.checking")}
+            </span>
+          )}
           <AddRepositories api={api} />
         </div>
       </div>
@@ -391,7 +444,8 @@ function AddIdentity({
         e.preventDefault();
         if (pending || !valid) return;
         add(email, () => {
-          setEmail("");
+          // Keeps what was typed in the meantime.
+          setEmail((current) => (current === email ? "" : current));
           input.current?.focus();
         });
       }}

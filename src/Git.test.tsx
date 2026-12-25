@@ -89,7 +89,10 @@ it("tracks the ticked repositories and the confirmed addresses", async () => {
   await click(user, "Add 3");
 
   await screen.findByText("3 repositories");
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // The button is gone.
+  const heading = screen.getByRole("heading", { name: "Work review" });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({
     track: ["C:\\code\\app", "C:\\code\\api", "C:\\code\\docs"],
     untrack: [],
@@ -166,6 +169,26 @@ it("does nothing when the folder picker is cancelled", async () => {
   expect(scanFolder).not.toHaveBeenCalled();
 });
 
+it("drops a failed folder choice once repositories were added in the settings", async () => {
+  const pickFolder = vi.fn<Commands["pickFolder"]>(async () => "/code");
+  pickFolder.mockRejectedValueOnce({ code: "folder" });
+  const { user } = open(
+    { repositories: [], identities: ["anna@example.com"] },
+    { pickFolder, scanFolder: async () => [repository("/code/app")] },
+  );
+  await click(user, "Add repositories");
+  await screen.findByRole("alert");
+  await openGitSettings(user);
+  await click(user, "Add repositories");
+  await user.click(await box(/app/));
+  await click(user, "Add 1");
+  await screen.findByRole("button", { name: "Remove /code/app" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  screen.getByText("1 repository");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("cancels the scan and saves nothing when the dialog closes", async () => {
   const scanFolder = vi.fn<Commands["scanFolder"]>(() => new Promise(() => {}));
   const { user, cancel, changeGitSetup } = open(
@@ -193,6 +216,21 @@ it("explains a failed scan and tries again", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+it("does not repeat a failed scan when the window is shown again", async () => {
+  const scanFolder = vi.fn<Commands["scanFolder"]>(async () => {
+    throw { code: "folder" };
+  });
+  const gitSetup = vi.fn<Commands["gitSetup"]>(async () => ({ repositories: [], identities: [] }));
+  const { user } = open({ repositories: [], identities: [] }, { scanFolder, gitSetup });
+  await click(user, "Add repositories");
+  await screen.findByRole("alert");
+  const reads = gitSetup.mock.calls.length;
+  window.dispatchEvent(new Event("visibilitychange"));
+  // Other queries do read again.
+  await waitFor(() => expect(gitSetup.mock.calls.length).toBeGreaterThan(reads));
+  expect(scanFolder).toHaveBeenCalledOnce();
+});
+
 it("keeps the selection when saving fails", async () => {
   const { user, changeGitSetup } = open(
     { repositories: [], identities: ["anna@example.com"] },
@@ -206,6 +244,34 @@ it("keeps the selection when saving fails", async () => {
   expect((await box(/app/)).checked).toBe(true);
   await click(user, "Add 1");
   await screen.findByText("1 repository");
+});
+
+it("stays open and unchanged while saving, so that a failure is seen", async () => {
+  const { user, changeGitSetup } = open(
+    { repositories: ["/code/api"], identities: ["anna@example.com"] },
+    { scanFolder: async () => [repository("/code/app")] },
+  );
+  let fail = () => {};
+  changeGitSetup.mockImplementationOnce(
+    () => new Promise((_, reject) => (fail = () => reject({ code: "storage" }))),
+  );
+  await openGitSettings(user);
+  await click(user, "Add repositories");
+  await user.click(await box(/app/));
+  await click(user, "Add 1");
+  await user.click(await box(/app/));
+  expect((await box(/app/)).checked).toBe(true);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  fail();
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot access local data.");
+
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("checkbox")).toBeNull());
+  screen.getByRole("dialog", { name: "Settings" });
+  await click(user, "Add repositories");
+  await box(/app/);
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("selects all visible repositories only", async () => {
@@ -281,6 +347,24 @@ it("marks missing repositories and removes them on request, also in German", asy
   screen.getByRole("button", { name: "Repositorys hinzufügen" });
 });
 
+it("shows that repositories are being checked and repeats a failed check", async () => {
+  let finish = () => {};
+  const repositoryProblems = vi.fn<Commands["repositoryProblems"]>(async () => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return [{ path: "/code/app", problem: "unreadable" }];
+  });
+  repositoryProblems.mockRejectedValueOnce({ code: "gitMissing" });
+  const { user } = open({ repositories: ["/code/app"], identities: [] }, { repositoryProblems });
+  await openGitSettings(user);
+  expect((await screen.findByRole("alert")).textContent).toContain("Git was not found");
+  await click(user, "Retry");
+  expect((await screen.findByRole("status")).textContent).toBe("Checking repositories…");
+  finish();
+  await screen.findByText("Cannot be read");
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("adds a suggested author and a typed address", async () => {
   const { user, changeGitSetup } = open(
     { repositories: ["/code/app"], identities: [] },
@@ -323,6 +407,26 @@ it("accepts a suggested address without an @ but no other one", async () => {
   await screen.findByRole("button", { name: "Remove build" });
   expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({ addIdentities: ["build"] });
   expect(document.activeElement).toBe(field);
+});
+
+it("keeps an address typed while another one is saved", async () => {
+  const { user, changeGitSetup } = open({ repositories: ["/code/app"], identities: [] });
+  const store = changeGitSetup.getMockImplementation()!;
+  let finish = () => {};
+  changeGitSetup.mockImplementationOnce(async (change) => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return store(change);
+  });
+  await openGitSettings(user);
+  const field = await screen.findByRole<HTMLInputElement>("combobox", { name: "Email address" });
+  await user.type(field, "anna@example.com{Enter}");
+  await user.clear(field);
+  await user.type(field, "ben@example.com");
+  // Closes the suggestions, which hide everything around them.
+  await user.tab();
+  finish();
+  await screen.findByRole("button", { name: "Remove anna@example.com" });
+  expect(field.value).toBe("ben@example.com");
 });
 
 it("does not suggest authors of a repository removed while they were loading", async () => {

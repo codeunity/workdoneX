@@ -4,7 +4,7 @@ type Code = CommandError["code"];
 // The generated union requires both locales to cover every wire error.
 export const errors = {
   en: {
-    busy: "A resource is busy. Try again.",
+    busy: "A resource is busy.",
     cancelled: "Cancelled",
     disconnected: "Connection lost",
     newerDatabase: "This database requires a newer version of workdoneX.",
@@ -15,7 +15,7 @@ export const errors = {
     update: "The update failed.",
   },
   de: {
-    busy: "Eine Ressource ist belegt. Bitte erneut versuchen.",
+    busy: "Eine Ressource ist belegt.",
     cancelled: "Abgebrochen",
     disconnected: "Verbindung unterbrochen",
     newerDatabase: "Diese Datenbank erfordert eine neuere Version von workdoneX.",

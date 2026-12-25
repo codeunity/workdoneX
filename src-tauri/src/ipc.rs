@@ -200,10 +200,13 @@ async fn scan_folder(
 ) -> Result<Vec<FoundRepository>, CommandError> {
     use tauri::Manager;
     blocking(move || {
-        let identities = app.state::<Storage>().get()?.git_setup()?.identities;
         let home = app.path().home_dir().ok();
+        let storage = app.state::<Storage>();
+        let stores = storage.get()?;
+        // Reading the setup may wait for the database. Register first, so that cancelling works.
         app.state::<Operations>()
             .run(&id, |token| {
+                let identities = stores.git_setup()?.identities;
                 git::scan(folder.as_ref(), home.as_deref(), &identities, &token)
             })
             .map_err(Into::into)

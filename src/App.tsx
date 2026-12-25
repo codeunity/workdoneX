@@ -27,6 +27,15 @@ export function range(scope: Scope, now = new Date()) {
   const month = now.getMonth() - (scope === "month" ? 0 : 1);
   return [new Date(now.getFullYear(), month, 1), new Date(now.getFullYear(), month + 1, 0)];
 }
+/** Changes at midnight. Asks the clock, as a timer may stand still while the computer sleeps. */
+function useToday() {
+  const [today, setToday] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const timer = setInterval(() => setToday(new Date().toDateString()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return new Date(today);
+}
 const pages = ["general", "appearance", "git", "about"] as const;
 function Settings({
   initialPage,
@@ -174,6 +183,7 @@ function Settings({
 export function App({ api = commands }: { api?: Commands }) {
   const { t } = useTranslation();
   const [scope, setScope] = useState<Scope>("today");
+  const today = useToday();
   const client = useQueryClient();
   const queryKey = ["preferences"];
   const query = useQuery({
@@ -181,14 +191,19 @@ export function App({ api = commands }: { api?: Commands }) {
     queryFn: () => api.preferences(language),
     staleTime: Infinity,
     retry: false,
+    // The data is opened once per start. Reading it again would only blank the error.
+    refetchOnWindowFocus: false,
   });
   const save = useMutation({
     scope: { id: "settings" },
     mutationFn: (preferences: Preferences) => api.save(preferences),
+    onSuccess: (_, stored) => client.setQueryData(queryKey, stored),
   });
   const appUpdate = useUpdate(api);
   const git = useGitSetup(api);
-  const prefs = query.data;
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Shows a choice at once. If it cannot be stored, the stored one comes back.
+  const prefs = save.isPending ? save.variables : query.data;
   useEffect(() => {
     if (!prefs) return;
     document.documentElement.lang = prefs.language;
@@ -210,6 +225,7 @@ export function App({ api = commands }: { api?: Commands }) {
           <h1 className="text-[23px] font-[650] tracking-[-0.6px]">workdoneX</h1>
           <p className="mb-3 text-danger" role="alert">
             {t("errors." + errorCode(query.error))}
+            {errorCode(query.error) !== "newerDatabase" && ` ${t("restart")}`}
           </p>
           {/* An update may be the only way to repair this. */}
           <About api={api} update={appUpdate} prefs={{ language, date: "medium" }} />
@@ -217,7 +233,7 @@ export function App({ api = commands }: { api?: Commands }) {
       </main>
     );
   if (!prefs) return null;
-  const [start, end] = range(scope);
+  const [start, end] = range(scope, today);
   const format = new Intl.DateTimeFormat(prefs.language, {
     dateStyle: prefs.date,
   });
@@ -241,7 +257,7 @@ export function App({ api = commands }: { api?: Commands }) {
         ))}
         <hr className="mt-auto mb-2 border-line" />
 
-        <SettingsDialog update={appUpdate.check.data}>
+        <SettingsDialog update={appUpdate.available}>
           {(page) => (
             <Settings
               initialPage={page}
@@ -249,26 +265,26 @@ export function App({ api = commands }: { api?: Commands }) {
               api={api}
               prefs={prefs}
               saveError={save.error}
-              update={(p) => {
-                client.setQueryData(queryKey, p);
-                save.mutate(p);
-              }}
+              update={save.mutate}
             />
           )}
         </SettingsDialog>
       </aside>
       <main className="overflow-auto">
         <section className="mx-auto max-w-[1180px] px-[clamp(22px,3.8%,48px)] py-[23px] max-[1050px]:p-5">
-          <h1 className="text-[23px] font-[650] tracking-[-0.6px]">{t("review")}</h1>
+          <h1 ref={heading} tabIndex={-1} className="text-[23px] font-[650] tracking-[-0.6px]">
+            {t("review")}
+          </h1>
           <div className="mt-4 flex w-fit items-center gap-[9px] rounded-[7px] border border-line-strong px-2.5 py-1.5 text-[13px]">
             <Icon name="calendar" />
             {format.formatRange(start, end)}
           </div>
           <div className="flex h-[35vh] flex-col items-center justify-center gap-3 text-muted">
-            {git.data?.repositories.length === 0 ? (
-              <AddRepositories primary api={api} />
-            ) : git.data ? (
-              t("repos.count", { count: git.data.repositories.length })
+            {git.data ? (
+              <AddRepositories primary api={api} afterSave={heading}>
+                {git.data.repositories.length > 0 &&
+                  t("repos.count", { count: git.data.repositories.length })}
+              </AddRepositories>
             ) : (
               git.isError && (
                 <p className="text-danger" role="alert">

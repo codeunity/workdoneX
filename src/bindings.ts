@@ -23,6 +23,8 @@ export const commands = {
 	scanFolder: (id: string, folder: string, options?: InvokeOptions) => typedError<FoundRepository_Serialize[], CommandError>(__TAURI_INVOKE("scan_folder", { id, folder }, options)),
 	repositoryProblems: (id: string, options?: InvokeOptions) => typedError<RepositoryProblem[], CommandError>(__TAURI_INVOKE("repository_problems", { id }, options)),
 	commitAuthors: (id: string, options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", { id }, options)),
+	/** The user's commits of these local days (YYYY-MM-DD), the last one included. */
+	commits: (id: string, firstDay: string, lastDay: string, options?: InvokeOptions) => typedError<Commits, CommandError>(__TAURI_INVOKE("commits", { id, firstDay, lastDay }, options)),
 };
 
 /** Built-in Tauri events */
@@ -68,6 +70,22 @@ export type Author = {
 };
 
 export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "gitMissing" } | { code: "folder" } | { code: "update" };
+
+export type Commit = {
+	hash: string,
+	/**  When it was written, in local time (YYYY-MM-DDTHH:MM:SS). */
+	time: string,
+	subject: string,
+	/**  All tracked repositories that have it, as clones share their commits. */
+	repositories: string[],
+};
+
+export type Commits = {
+	/**  Oldest first. */
+	commits: Commit[],
+	/**  Tracked repositories whose commits are missing here. */
+	unreadable: string[],
+};
 
 export type DateFormat = "medium" | "short";
 

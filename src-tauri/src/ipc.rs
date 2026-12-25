@@ -1,7 +1,7 @@
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use workdonex_core::{
-    git::{self, Author, FoundRepository, GitChange, GitSetup, RepositoryProblem},
+    git::{self, Author, Commits, FoundRepository, GitChange, GitSetup, RepositoryProblem},
     operations::{CancellationToken, Operations},
     preferences::{Language, Preferences},
 };
@@ -240,6 +240,20 @@ async fn commit_authors(app: tauri::AppHandle, id: String) -> Result<Vec<Author>
     git_work(app, id, |setup, token| git::authors(&setup, token)).await
 }
 
+/// The user's commits of these local days (YYYY-MM-DD), the last one included.
+#[tauri::command]
+async fn commits(
+    app: tauri::AppHandle,
+    id: String,
+    first_day: String,
+    last_day: String,
+) -> Result<Commits, CommandError> {
+    git_work(app, id, move |setup, token| {
+        git::commits(&setup, &first_day, &last_day, token)
+    })
+    .await
+}
+
 pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
@@ -256,7 +270,8 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
             pick_folder,
             scan_folder,
             repository_problems,
-            commit_authors
+            commit_authors,
+            commits
         ])
 }
 

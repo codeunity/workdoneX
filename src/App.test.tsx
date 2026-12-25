@@ -4,7 +4,7 @@ import { act, render, screen, waitFor, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockCommands } from "./mock";
-import { App, range } from "./App";
+import { App } from "./App";
 import type { Commands } from "./ipc";
 
 afterEach(() => {
@@ -35,13 +35,6 @@ it("shows the newer database startup error instead of opening unusable settings"
   expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
 });
 
-it("uses local Monday boundaries and leap months", () => {
-  expect(range("lastWeek", new Date(2026, 0, 4))).toEqual([
-    new Date(2025, 11, 22),
-    new Date(2025, 11, 28),
-  ]);
-  expect(range("lastMonth", new Date(2024, 2, 1))[1]).toEqual(new Date(2024, 1, 29));
-});
 it("navigates settings, translates, changes scheme and restores focus", async () => {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -202,13 +195,9 @@ it("keeps the startup error when the window is shown again", async () => {
   const preferences = vi.fn<Commands["preferences"]>(async () => {
     throw { code: "storage" };
   });
-  const gitSetup = vi.fn<Commands["gitSetup"]>(mockCommands.gitSetup);
-  open({ preferences, gitSetup });
+  open({ preferences });
   await screen.findByRole("alert");
-  const reads = gitSetup.mock.calls.length;
-  window.dispatchEvent(new Event("visibilitychange"));
-  // Other queries do read again.
-  await waitFor(() => expect(gitSetup.mock.calls.length).toBeGreaterThan(reads));
+  await act(async () => void window.dispatchEvent(new Event("visibilitychange")));
   expect(preferences).toHaveBeenCalledOnce();
 });
 

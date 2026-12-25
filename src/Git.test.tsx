@@ -88,7 +88,7 @@ it("tracks the ticked repositories and the confirmed addresses", async () => {
   expect(changeGitSetup).not.toHaveBeenCalled();
   await click(user, "Add 3");
 
-  await screen.findByText("3 repositories");
+  await screen.findByText("No commits");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   // The button is gone.
   const heading = screen.getByRole("heading", { name: "Work review" });
@@ -185,7 +185,7 @@ it("drops a failed folder choice once repositories were added in the settings", 
   await screen.findByRole("button", { name: "Remove /code/app" });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  screen.getByText("1 repository");
+  await screen.findByText("No commits");
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -243,7 +243,7 @@ it("keeps the selection when saving fails", async () => {
   await screen.findByRole("alert");
   expect((await box(/app/)).checked).toBe(true);
   await click(user, "Add 1");
-  await screen.findByText("1 repository");
+  await screen.findByText("No commits");
 });
 
 it("stays open and unchanged while saving, so that a failure is seen", async () => {
@@ -291,7 +291,7 @@ it("selects all visible repositories only", async () => {
   expect(screen.queryByText("notes")).toBeNull();
   await user.click(await box("Select all"));
   await click(user, "Add 2");
-  await screen.findByText("2 repositories");
+  await screen.findByText("No commits");
   expect(changeGitSetup.mock.calls[0]![0].track).toEqual(["/code/shop/web", "/code/shop/api"]);
 });
 
@@ -334,7 +334,7 @@ it("marks missing repositories and removes them on request, also in German", asy
       repositoryProblems: async () => [{ path: "/code/gone", problem: "notFound" }],
     },
   );
-  await screen.findByText("2 Repositorys");
+  await screen.findByText("Keine Commits");
   await click(user, "Einstellungen");
   await click(user, "Git");
   await screen.findByText("Nicht gefunden");

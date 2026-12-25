@@ -203,7 +203,9 @@ Git only, as the `workdone` CLI does it, with a better interface.
   worktrees belong to it. Only repositories that are available locally. A repository is not a project.
 - **Identities**: the email addresses that mark a commit as yours. New ones that git uses in the ticked
   repositories are offered for confirmation. More can be added from the authors found there or typed.
-- **Commits** of these identities for the chosen dates, read live from git.
+- **Commits** of these identities for the chosen dates, read live from git, grouped by day and repository.
+  Arrows step through the dates by day, week or month. The list can be limited to some repositories. A
+  commit in several clones is shown once.
 - No network access to repositories and no sign-in.
 
 ## Later

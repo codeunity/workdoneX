@@ -15,6 +15,10 @@ const paths = {
   calendar,
   week: calendar + "M7 15h10",
   month: calendar + "M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1",
+  previous: "M15 6l-6 6 6 6",
+  next: "M9 6l6 6-6 6",
+  down: "M6 9l6 6 6-6",
+  check: "M5 12l5 5 9-10",
   search: "M16 16l5 5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
 };
 export function Icon({ name }: { name: keyof typeof paths }) {
@@ -49,6 +53,20 @@ export function ActionButton({
           : "border-line-strong hover:bg-tint"
       }`}
     />
+  );
+}
+
+export function IconButton({
+  icon,
+  ...props
+}: ComponentProps<typeof Button> & { icon: keyof typeof paths; "aria-label": string }) {
+  return (
+    <Button
+      {...props}
+      className="grid size-8 shrink-0 place-items-center rounded-[7px] not-aria-disabled:hover:bg-tint aria-disabled:cursor-default aria-disabled:opacity-50"
+    >
+      <Icon name={icon} />
+    </Button>
   );
 }
 

@@ -188,6 +188,7 @@ export function App({ api = commands }: { api?: Commands }) {
   });
   const appUpdate = useUpdate(api);
   const git = useGitSetup(api);
+  const heading = useRef<HTMLHeadingElement>(null);
   const prefs = query.data;
   useEffect(() => {
     if (!prefs) return;
@@ -259,16 +260,19 @@ export function App({ api = commands }: { api?: Commands }) {
       </aside>
       <main className="overflow-auto">
         <section className="mx-auto max-w-[1180px] px-[clamp(22px,3.8%,48px)] py-[23px] max-[1050px]:p-5">
-          <h1 className="text-[23px] font-[650] tracking-[-0.6px]">{t("review")}</h1>
+          <h1 ref={heading} tabIndex={-1} className="text-[23px] font-[650] tracking-[-0.6px]">
+            {t("review")}
+          </h1>
           <div className="mt-4 flex w-fit items-center gap-[9px] rounded-[7px] border border-line-strong px-2.5 py-1.5 text-[13px]">
             <Icon name="calendar" />
             {format.formatRange(start, end)}
           </div>
           <div className="flex h-[35vh] flex-col items-center justify-center gap-3 text-muted">
-            {git.data?.repositories.length === 0 ? (
-              <AddRepositories primary api={api} />
-            ) : git.data ? (
-              t("repos.count", { count: git.data.repositories.length })
+            {git.data ? (
+              <AddRepositories primary api={api} afterSave={heading}>
+                {git.data.repositories.length > 0 &&
+                  t("repos.count", { count: git.data.repositories.length })}
+              </AddRepositories>
             ) : (
               git.isError && (
                 <p className="text-danger" role="alert">

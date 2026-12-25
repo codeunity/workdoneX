@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { Dialog } from "@base-ui/react/dialog";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -64,42 +64,59 @@ function RepositoryName({ path }: { path: string }) {
   );
 }
 
-/** The button and the dialog behind it: folder, repositories, identities. */
-export function AddRepositories({ api, primary }: { api: Commands; primary?: boolean }) {
+/**
+ * The button and the dialog behind it: folder, repositories, identities.
+ * Children replace the button. The dialog stays and moves the focus to `afterSave` in the end.
+ */
+export function AddRepositories({
+  api,
+  primary,
+  afterSave,
+  children,
+}: {
+  api: Commands;
+  primary?: boolean;
+  afterSave?: RefObject<HTMLElement | null>;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation();
   const [folder, setFolder] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const finalFocus = useRef<HTMLElement>(null);
   const pick = useMutation({ mutationFn: () => api.pickFolder(), onSuccess: setFolder });
   const change = useGitChange(api);
-  const close = () => {
+  const close = (saved: boolean) => {
+    finalFocus.current = (saved && afterSave?.current) || button.current;
     setFolder(null);
     change.reset();
   };
   return (
     <>
-      <ActionButton
-        ref={button}
-        primary={primary}
-        disabled={pick.isPending}
-        focusableWhenDisabled
-        onClick={() => pick.mutate()}
-      >
-        {t("repos.add")}
-      </ActionButton>
-      {pick.isError && <Alert error={pick.error} />}
+      {children || (
+        <ActionButton
+          ref={button}
+          primary={primary}
+          disabled={pick.isPending}
+          focusableWhenDisabled
+          onClick={() => pick.mutate()}
+        >
+          {t("repos.add")}
+        </ActionButton>
+      )}
+      {!children && pick.isError && <Alert error={pick.error} />}
       <Dialog.Root
         open={folder !== null}
         // Stays open while saving, so that a failure is always seen.
-        onOpenChange={(open) => !open && !change.isPending && close()}
+        onOpenChange={(open) => !open && !change.isPending && close(false)}
       >
         <Dialog.Portal>
           <Dialog.Backdrop forceRender className={dialogBackdrop} />
           <Dialog.Popup
-            finalFocus={button}
+            finalFocus={finalFocus}
             className={`${dialogPopup} flex h-[min(640px,88vh)] w-[min(620px,92vw)] flex-col`}
           >
             {folder !== null && (
-              <Selection api={api} folder={folder} change={change} close={close} />
+              <Selection api={api} folder={folder} change={change} close={() => close(true)} />
             )}
             <DialogClose />
           </Dialog.Popup>

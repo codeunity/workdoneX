@@ -89,7 +89,10 @@ it("tracks the ticked repositories and the confirmed addresses", async () => {
   await click(user, "Add 3");
 
   await screen.findByText("3 repositories");
-  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  // The button is gone.
+  const heading = screen.getByRole("heading", { name: "Work review" });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
   expect(changeGitSetup).toHaveBeenCalledExactlyOnceWith({
     track: ["C:\\code\\app", "C:\\code\\api", "C:\\code\\docs"],
     untrack: [],
@@ -164,6 +167,26 @@ it("does nothing when the folder picker is cancelled", async () => {
   expect(document.activeElement).toBe(button);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(scanFolder).not.toHaveBeenCalled();
+});
+
+it("drops a failed folder choice once repositories were added in the settings", async () => {
+  const pickFolder = vi.fn<Commands["pickFolder"]>(async () => "/code");
+  pickFolder.mockRejectedValueOnce({ code: "folder" });
+  const { user } = open(
+    { repositories: [], identities: ["anna@example.com"] },
+    { pickFolder, scanFolder: async () => [repository("/code/app")] },
+  );
+  await click(user, "Add repositories");
+  await screen.findByRole("alert");
+  await openGitSettings(user);
+  await click(user, "Add repositories");
+  await user.click(await box(/app/));
+  await click(user, "Add 1");
+  await screen.findByRole("button", { name: "Remove /code/app" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  screen.getByText("1 repository");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("cancels the scan and saves nothing when the dialog closes", async () => {

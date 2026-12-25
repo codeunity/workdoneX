@@ -154,6 +154,45 @@ it("keeps the startup error when the window is shown again", async () => {
   expect(preferences).toHaveBeenCalledOnce();
 });
 
+it.each([
+  { stored: [true, true], shown: ["de", "dark"] },
+  { stored: [false, true], shown: ["de", "dark"] },
+  { stored: [true, false], shown: ["de", "system"] },
+  { stored: [false, false], shown: ["en", "system"] },
+])("shows what is stored after two quick changes: $stored", async ({ stored, shown }) => {
+  const saves: (() => void)[] = [];
+  const save = vi.fn<Commands["save"]>(
+    () =>
+      new Promise((resolve, reject) => {
+        const ok = stored[saves.length];
+        saves.push(() => (ok ? resolve() : reject({ code: "storage" })));
+      }),
+  );
+  const user = open({
+    save,
+    preferences: async () => ({ language: "en", scheme: "system", date: "medium", time: "24" }),
+  });
+  await user.click(await screen.findByRole("button", { name: "Settings" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Language" }), "de");
+  await user.click(await screen.findByRole("button", { name: "Darstellung" }));
+  await user.click(screen.getByRole("button", { name: "Dunkel" }));
+  const pressed = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-pressed");
+  await waitFor(() => expect(pressed("Dunkel")).toBe("true"));
+
+  saves[0]!();
+  await waitFor(() => expect(saves).toHaveLength(2));
+  expect(pressed("Dunkel")).toBe("true");
+  saves[1]!();
+  const [language, scheme] = shown;
+  const names = language === "de" ? ["System", "Dunkel"] : ["System", "Dark"];
+  await waitFor(() => {
+    expect(document.documentElement.lang).toBe(language);
+    expect(names.map(pressed)).toEqual(scheme === "dark" ? ["false", "true"] : ["true", "false"]);
+  });
+  expect(screen.queryAllByRole("alert")).toHaveLength(stored[1] ? 0 : 1);
+});
+
 it("reports a failed check quietly and retries on request", async () => {
   const checkUpdate = vi.fn<Commands["checkUpdate"]>(async () => null);
   checkUpdate.mockRejectedValueOnce({ code: "update" });

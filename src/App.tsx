@@ -187,11 +187,13 @@ export function App({ api = commands }: { api?: Commands }) {
   const save = useMutation({
     scope: { id: "settings" },
     mutationFn: (preferences: Preferences) => api.save(preferences),
+    onSuccess: (_, stored) => client.setQueryData(queryKey, stored),
   });
   const appUpdate = useUpdate(api);
   const git = useGitSetup(api);
   const heading = useRef<HTMLHeadingElement>(null);
-  const prefs = query.data;
+  // Shows a choice at once. If it cannot be stored, the stored one comes back.
+  const prefs = save.isPending ? save.variables : query.data;
   useEffect(() => {
     if (!prefs) return;
     document.documentElement.lang = prefs.language;
@@ -253,10 +255,7 @@ export function App({ api = commands }: { api?: Commands }) {
               api={api}
               prefs={prefs}
               saveError={save.error}
-              update={(p) => {
-                client.setQueryData(queryKey, p);
-                save.mutate(p);
-              }}
+              update={save.mutate}
             />
           )}
         </SettingsDialog>

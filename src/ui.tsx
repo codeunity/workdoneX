@@ -1,6 +1,6 @@
 import { Button } from "@base-ui/react/button";
 import { Dialog } from "@base-ui/react/dialog";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 const calendar = "M3 5h18v16H3zM3 10h18M8 3v4m8-4v4";
@@ -88,23 +88,29 @@ export function SettingsDialog({
   children: (page: "general" | "about") => ReactNode;
 }) {
   const { t } = useTranslation();
+  const settings = useRef<HTMLButtonElement>(null);
+  const about = useRef<HTMLButtonElement>(null);
   return (
     <Dialog.Root<"general" | "about">>
       {({ payload = "general" }) => (
         <>
           {update && (
-            <Dialog.Trigger payload="about" className={navStyle}>
+            <Dialog.Trigger ref={about} payload="about" className={navStyle}>
               <Icon name="update" />
               {t("update.available", { version: update })}
             </Dialog.Trigger>
           )}
-          <Dialog.Trigger payload="general" className={navStyle}>
+          <Dialog.Trigger ref={settings} payload="general" className={navStyle}>
             <Icon name="general" />
             {t("settings")}
           </Dialog.Trigger>
           <Dialog.Portal>
             <Dialog.Backdrop className={dialogBackdrop} />
-            <Dialog.Popup className={`${dialogPopup} h-[min(740px,90vh)] w-[min(1120px,94vw)]`}>
+            <Dialog.Popup
+              // The update row may be gone by now, or be a new one.
+              finalFocus={() => (payload === "about" && about.current) || settings.current}
+              className={`${dialogPopup} h-[min(740px,90vh)] w-[min(1120px,94vw)]`}
+            >
               <Dialog.Title className="sr-only">{t("settings")}</Dialog.Title>
               {children(payload)}
               <DialogClose />

@@ -247,7 +247,7 @@ export function App({ api = commands }: { api?: Commands }) {
         ))}
         <hr className="mt-auto mb-2 border-line" />
 
-        <SettingsDialog update={appUpdate.check.data}>
+        <SettingsDialog update={appUpdate.available}>
           {(page) => (
             <Settings
               initialPage={page}

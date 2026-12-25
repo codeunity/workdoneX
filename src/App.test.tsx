@@ -140,6 +140,63 @@ it("installs an update when the app cannot open its data", async () => {
   await waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
 });
 
+it("no longer offers an update that was withdrawn", async () => {
+  const checkUpdate = vi.fn<Commands["checkUpdate"]>(async () => null);
+  checkUpdate.mockResolvedValueOnce("0.2.0");
+  const user = open({
+    checkUpdate,
+    installUpdate: async () => {
+      throw { code: "update" };
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "0.2.0 available" }));
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  await screen.findByText("Up to date");
+  expect(screen.getByRole("alert").textContent).toBe("The update failed.");
+  expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+  await user.keyboard("{Escape}");
+  // The row that opened the dialog is gone.
+  const settings = screen.getByRole("button", { name: "Settings" });
+  await waitFor(() => expect(document.activeElement).toBe(settings));
+});
+
+it("offers nothing when the check after a failed installation fails too", async () => {
+  const checkUpdate = vi.fn<Commands["checkUpdate"]>(async () => {
+    throw { code: "update" };
+  });
+  checkUpdate.mockResolvedValueOnce("0.2.0");
+  const user = open({
+    checkUpdate,
+    installUpdate: async () => {
+      throw { code: "update" };
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "0.2.0 available" }));
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  await screen.findByText("Cannot check for updates.");
+  screen.getByRole("button", { name: "Retry" });
+  expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+});
+
+it("returns the focus to an update row that went away and came back", async () => {
+  const checkUpdate = vi.fn<Commands["checkUpdate"]>(async () => "0.2.0");
+  checkUpdate.mockResolvedValueOnce("0.2.0").mockRejectedValueOnce({ code: "update" });
+  const user = open({
+    checkUpdate,
+    installUpdate: async () => {
+      throw { code: "update" };
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "0.2.0 available" }));
+  await user.click(await screen.findByRole("button", { name: "Update" }));
+  await screen.findByText("Cannot check for updates.");
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await screen.findByRole("button", { name: "Update" });
+  await user.keyboard("{Escape}");
+  const row = await screen.findByRole("button", { name: "0.2.0 available" });
+  await waitFor(() => expect(document.activeElement).toBe(row));
+});
+
 it("keeps the startup error when the window is shown again", async () => {
   const preferences = vi.fn<Commands["preferences"]>(async () => {
     throw { code: "storage" };

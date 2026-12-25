@@ -1,8 +1,8 @@
 # Releases and updates
 
-The app checks `latest.json` of the newest published GitHub release once per start. Settings → About
-shows the version, the commit date of the build and the update. **Update** downloads the signed file,
-installs it and restarts the app.
+The app checks `latest.json` of the newest published GitHub release once per start and again after a
+failed installation. Settings → About shows the version, the commit date of the build and the update.
+**Update** downloads the signed file, installs it and restarts the app.
 
 ## Once: create the updater key
 

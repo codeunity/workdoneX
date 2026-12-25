@@ -9,7 +9,8 @@ declare const __COMMIT_DATE__: string;
 
 /** Lives outside the dialog so that closing it does not lose a running update. */
 export function useUpdate(api: Commands) {
-  // Checks once per app start. "always" fails when offline instead of waiting silently.
+  // Checks once per app start and after a failed installation. "always" fails when offline instead of
+  // waiting silently.
   const check = useQuery({
     queryKey: ["update"],
     queryFn: () => api.checkUpdate(),
@@ -19,13 +20,19 @@ export function useUpdate(api: Commands) {
     networkMode: "always",
   });
   // The app restarts when this succeeds.
-  const install = useMutation({ mutationFn: () => api.installUpdate(), networkMode: "always" });
-  return { check, install };
+  const install = useMutation({
+    mutationFn: () => api.installUpdate(),
+    networkMode: "always",
+    // The offered version may have been withdrawn.
+    onError: () => void check.refetch(),
+  });
+  // A failed check keeps the version that an earlier one found.
+  return { check, install, available: check.isSuccess ? check.data : null };
 }
 
 export function About({
   api,
-  update: { check, install },
+  update: { check, install, available },
   prefs,
 }: {
   api: Commands;
@@ -48,8 +55,8 @@ export function About({
     ? t("update.checking")
     : check.isError
       ? t("update.unchecked")
-      : check.data
-        ? t("update.available", { version: check.data })
+      : available
+        ? t("update.available", { version: available })
         : t("update.current");
   const installing = install.isPending || install.isSuccess;
   return (
@@ -65,7 +72,7 @@ export function About({
         {check.isError && !check.isFetching && (
           <ActionButton onClick={() => void check.refetch()}>{t("retry")}</ActionButton>
         )}
-        {check.data && !installing && (
+        {available && !check.isFetching && !installing && (
           <ActionButton onClick={() => install.mutate()}>{t("update.install")}</ActionButton>
         )}
       </div>

@@ -3,6 +3,7 @@ import {
   commands as wire,
   type Progress,
   type CommandError,
+  type GitChange,
   type Language,
   type Preferences,
 } from "./bindings";
@@ -18,6 +19,18 @@ export const commands = {
   save: async (value: Preferences) => {
     unwrap(await wire.savePreferences(value));
   },
+  gitSetup: async () => unwrap(await wire.gitSetup()),
+  changeGitSetup: async ({
+    track = [],
+    untrack = [],
+    addIdentities = [],
+    removeIdentities = [],
+  }: Partial<GitChange>) =>
+    unwrap(await wire.changeGitSetup({ track, untrack, addIdentities, removeIdentities })),
+  pickFolder: async () => unwrap(await wire.pickFolder()),
+  scanFolder: async (id: string, folder: string) => unwrap(await wire.scanFolder(id, folder)),
+  repositoryProblems: async () => unwrap(await wire.repositoryProblems()),
+  commitAuthors: async () => unwrap(await wire.commitAuthors()),
   version: () => wire.appVersion(),
   checkUpdate: async () => unwrap(await wire.checkUpdate()),
   installUpdate: async () => {

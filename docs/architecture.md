@@ -59,7 +59,9 @@ tooling, no CI workflows.
   **assignment** (manual decision or rule result). Assignments live in the durable DB, so rebuilding the index never
   loses them. Manual wins; zero or several matching projects → Unassigned, with the reason kept.
 - Readers know their format only. They never assign projects or decide what is billed.
-- Incremental index, not read-on-demand: `~/.claude/projects` alone is ~1000 files, ~2 GB.
+- Git is read live, without an index: 61 repositories take about 1.5 s with 8 processes at once.
+- Later, with agent sessions: an incremental index, not read-on-demand. `~/.claude/projects` alone is ~1000
+  files, ~2 GB.
 
 ### Reading other apps' stores
 
@@ -70,11 +72,22 @@ tooling, no CI workflows.
 - Codex: `state_5.sqlite` has thread-level times only. Per-turn times come from the rollout files
   (`threads.rollout_path`, `.jsonl` or `.zst`; some paths are missing).
 
+### Repositories
+
+- `crates/core/src/git.rs` runs the installed git and only reads. It removes inherited `GIT_` variables, so a
+  hook cannot redirect it, never looks above the repository, and blocks every transport, so git cannot
+  download anything.
+- A repository is stored by the path of its main checkout. The scan stops at a `.git` entry and skips links,
+  hidden folders, `node_modules`, `dist`, `build` and the application data in the home folder.
+- The shell opens the folder picker. The webview has no dialog or file system permission.
+
 ### Commits
 
 - Placed at **author date** (`%aI`) in the reporting timezone; committer date kept for diagnostics. Commits add no
   duration. Deduplicated by full object ID; every repository association kept.
-- Index reachable commits independent of the date range (`--since` filters by committer date).
+- `--since` filters by committer date, and git sorts by it. A rebase renews that date, so compare author dates.
+  It also stops at the first older commit: newer ones behind a branch tip with an old committer date are missed.
+  `--since-as-filter` (git 2.37) finds them but reads the whole history.
 - Known misses: work on an amend day, effort of a cherry-pick, hosted squash merges (the original commit dates
   are lost; the squash shows on one day).
 
@@ -107,6 +120,8 @@ tooling, no CI workflows.
 - Store `data/workdonex.sqlite` under the app-local data directory and `cache/index.sqlite` under
   the app cache directory. Windows can resolve both roots to the same location. Only the cache
   subdirectory is disposable. Pre-release roaming data is left untouched.
+- Tracked repositories and git identities are one JSON value in `settings`, like the preferences. Changes are
+  sent as differences and applied in one transaction, so an outdated window cannot overwrite the rest.
 - Versioned transactional migrations; back up before destructive ones. No transcripts stored by default.
 - Instants in UTC; reporting timezone kept; time-record dates are calendar dates.
 - Links, drafts, submissions and caches are scoped by time environment and account. Unfinished reports keep their
@@ -207,8 +222,3 @@ Same as the `time-<env>` app client in time's `docs/keycloak.md`, minus what a d
   ID token off) · Scope tab: Full scope allowed off · no `permissions` mapper
 - Check a decoded access token: `aud` exactly `time-api-<env>`, `azp` `workdonex-<env>`, `email`,
   `email_verified`, `cnf.jkt`; no `client_id`, no `permissions`
-
-## First milestone
-
-Vertical slice: desktop shell, synthetic T3/Codex overlap, incremental index, day timeline, editable assignment,
-persisted draft. In parallel: Keycloak desktop client and the time batch endpoint — the biggest external risks.

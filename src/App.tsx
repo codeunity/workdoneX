@@ -8,6 +8,7 @@ import { commands, type Commands } from "./ipc";
 import { errorCode } from "./errors";
 import type { Preferences } from "./bindings";
 import { About, useUpdate } from "./About";
+import { AddRepositories, GitSettings, useGitSetup } from "./Git";
 
 const scopes = ["today", "yesterday", "week", "lastWeek", "month", "lastMonth"] as const;
 type Scope = (typeof scopes)[number];
@@ -26,7 +27,7 @@ export function range(scope: Scope, now = new Date()) {
   const month = now.getMonth() - (scope === "month" ? 0 : 1);
   return [new Date(now.getFullYear(), month, 1), new Date(now.getFullYear(), month + 1, 0)];
 }
-const pages = ["general", "appearance", "about"] as const;
+const pages = ["general", "appearance", "git", "about"] as const;
 function Settings({
   initialPage,
   appUpdate,
@@ -67,7 +68,9 @@ function Settings({
     <div
       className="grid h-full grid-cols-[clamp(195px,18vw,240px)_1fr]"
       onKeyDown={(e) => {
-        if (e.key === "/" && e.target !== input.current) {
+        // Not while typing, and not for keys pressed in a dialog above this one.
+        const target = e.target as HTMLElement;
+        if (e.key === "/" && e.currentTarget.contains(target) && !target.closest("input")) {
           e.preventDefault();
           input.current?.focus();
         }
@@ -160,6 +163,7 @@ function Settings({
               </div>
             </>
           )}
+          {page === "git" && <GitSettings api={api} />}
           {page === "about" && <About api={api} update={appUpdate} prefs={prefs} />}
         </section>
       </article>
@@ -183,6 +187,7 @@ export function App({ api = commands }: { api?: Commands }) {
     mutationFn: (preferences: Preferences) => api.save(preferences),
   });
   const appUpdate = useUpdate(api);
+  const git = useGitSetup(api);
   const prefs = query.data;
   useEffect(() => {
     if (!prefs) return;
@@ -259,9 +264,18 @@ export function App({ api = commands }: { api?: Commands }) {
             <Icon name="calendar" />
             {format.formatRange(start, end)}
           </div>
-          <div className="flex items-center justify-center gap-2 h-[35vh] text-muted">
-            <Icon name="calendar" />
-            {t("empty")}
+          <div className="flex h-[35vh] flex-col items-center justify-center gap-3 text-muted">
+            {git.data?.repositories.length === 0 ? (
+              <AddRepositories primary api={api} />
+            ) : git.data ? (
+              t("repos.count", { count: git.data.repositories.length })
+            ) : (
+              git.isError && (
+                <p className="text-danger" role="alert">
+                  {t("errors." + errorCode(git.error))}
+                </p>
+              )
+            )}
           </div>
         </section>
       </main>

@@ -3,6 +3,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use std::{path::Path, sync::Mutex};
 
 mod error;
+pub mod git;
 pub mod operations;
 pub mod preferences;
 pub use error::{Error, Result};
@@ -35,6 +36,23 @@ fn open(dir: &Path, file: &str, migrations: &[&str]) -> Result<Mutex<Connection>
     Ok(Mutex::new(db))
 }
 
+fn read_setting(db: &Connection, name: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row("SELECT value FROM settings WHERE name=?1", [name], |r| {
+            r.get(0)
+        })
+        .optional()?)
+}
+
+fn write_setting(db: &Connection, name: &str, value: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO settings (name,value) VALUES (?1,?2)
+        ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+        [name, value],
+    )?;
+    Ok(())
+}
+
 /// One connection per database. Statements serialize on its lock and never cross IPC.
 pub struct Stores {
     durable: Mutex<Connection>,
@@ -52,22 +70,15 @@ impl Stores {
     }
 
     fn setting(&self, name: &str) -> Result<Option<String>> {
-        let db = self.durable.lock().map_err(|_| Error::Storage)?;
-        Ok(db
-            .query_row("SELECT value FROM settings WHERE name=?1", [name], |r| {
-                r.get(0)
-            })
-            .optional()?)
+        read_setting(&*self.durable.lock().map_err(|_| Error::Storage)?, name)
     }
 
     fn set_setting(&self, name: &str, value: &str) -> Result<()> {
-        let db = self.durable.lock().map_err(|_| Error::Storage)?;
-        db.execute(
-            "INSERT INTO settings (name,value) VALUES (?1,?2)
-            ON CONFLICT(name) DO UPDATE SET value=excluded.value",
-            [name, value],
-        )?;
-        Ok(())
+        write_setting(
+            &*self.durable.lock().map_err(|_| Error::Storage)?,
+            name,
+            value,
+        )
     }
 
     pub fn checkpoint(&self, source: &str) -> Result<Option<String>> {

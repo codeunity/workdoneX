@@ -63,7 +63,7 @@ export function About({
           {installing ? t("update.installing") : status}
         </span>
         {check.isError && !check.isFetching && (
-          <ActionButton onClick={() => void check.refetch()}>{t("update.retry")}</ActionButton>
+          <ActionButton onClick={() => void check.refetch()}>{t("retry")}</ActionButton>
         )}
         {check.data && !installing && (
           <ActionButton onClick={() => install.mutate()}>{t("update.install")}</ActionButton>

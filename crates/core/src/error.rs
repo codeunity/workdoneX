@@ -7,6 +7,10 @@ pub enum Error {
     Busy,
     Cancelled,
     Disconnected,
+    /// The git program is not installed or not on the path.
+    GitMissing,
+    /// The folder to scan cannot be read.
+    Folder,
 }
 
 impl From<rusqlite::Error> for Error {

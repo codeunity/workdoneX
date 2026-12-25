@@ -197,22 +197,28 @@ Opens from a project heading, as a **dialog**. It never switches the main view.
 
 ## First release
 
-- Git: **only repositories that are available locally**.
-- Projects, assignment, Unassigned.
+Git only, as the `workdone` CLI does it, with a better interface.
+
+- **Repositories**: scan a folder and tick the repositories to track. One entry per repository; linked
+  worktrees belong to it. Only repositories that are available locally. A repository is not a project.
+- **Identities**: the email addresses that mark a commit as yours. New ones that git uses in the ticked
+  repositories are offered for confirmation. More can be added from the authors found there or typed.
+- **Commits** of these identities for the chosen dates, read live from git.
+- No network access to repositories and no sign-in.
+
+## Later
+
+- Projects, which can group several repositories, assignment, Unassigned.
 - Agent sessions from Claude Code, Codex, T3 Code.
 - Summaries (Claude, Codex).
 - codeunity time: sign-in, project links, existing records, report dialog, posting.
-- **Soon after**: computer activity. The first release must make adding it (and any other source) easy.
-- **Later**: month review, splitting one piece of evidence across projects, switching a record to another
-  time project, Microsoft 365 calendar, active applications, office presence, other outputs (copy/export,
-  status report, issue tracker worklogs), automatic duration estimation, remote-only repositories.
+- Computer activity. Adding a source must be easy.
+- Month review, splitting one piece of evidence across projects, switching a record to another time project,
+  Microsoft 365 calendar, active applications, office presence, other outputs (copy/export, status report,
+  issue tracker worklogs), automatic duration estimation, remote-only repositories.
 
 ## Known issue in codeunity time
 
 The time API creates records but returns no IDs and has no protection against a repeated request. After an
 interrupted post, workdoneX cannot tell safely what was created. codeunity/time#431 adds a single-record create
 that is safe to repeat; posting is built on it.
-
-## Next step
-
-Mockup revision 7 from this document.

@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use workdonex_core::{
+    git::{self, Author, FoundRepository, GitChange, GitSetup, RepositoryProblem},
     operations::Operations,
     preferences::{Language, Preferences},
 };
@@ -14,6 +15,8 @@ enum CommandError {
     Busy,
     Cancelled,
     Disconnected,
+    GitMissing,
+    Folder,
     Update,
 }
 
@@ -27,6 +30,8 @@ impl From<workdonex_core::Error> for CommandError {
             Error::Busy => Self::Busy,
             Error::Cancelled => Self::Cancelled,
             Error::Disconnected => Self::Disconnected,
+            Error::GitMissing => Self::GitMissing,
+            Error::Folder => Self::Folder,
         }
     }
 }
@@ -148,6 +153,86 @@ fn save_preferences(stores: State<'_, Storage>, value: Preferences) -> Result<()
     stores.get()?.save_preferences(value).map_err(Into::into)
 }
 
+/// Keeps work that waits for processes or for the user off the main thread.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| CommandError::Disconnected)?
+}
+
+#[tauri::command]
+fn git_setup(stores: State<'_, Storage>) -> Result<GitSetup, CommandError> {
+    stores.get()?.git_setup().map_err(Into::into)
+}
+
+/// Returns the setup as stored.
+#[tauri::command]
+fn change_git_setup(
+    stores: State<'_, Storage>,
+    change: GitChange,
+) -> Result<GitSetup, CommandError> {
+    stores.get()?.change_git_setup(change).map_err(Into::into)
+}
+
+/// Returns nothing when the user cancels.
+#[tauri::command]
+async fn pick_folder(window: tauri::WebviewWindow) -> Result<Option<String>, CommandError> {
+    use tauri_plugin_dialog::DialogExt;
+    blocking(move || {
+        let picker = window.dialog().file().set_parent(&window);
+        let Some(folder) = picker.blocking_pick_folder() else {
+            return Ok(None);
+        };
+        let folder = folder.into_path().map_err(|_| CommandError::Folder)?;
+        let text = folder.to_str().ok_or(CommandError::Folder)?;
+        Ok(Some(text.to_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn scan_folder(
+    app: tauri::AppHandle,
+    id: String,
+    folder: String,
+) -> Result<Vec<FoundRepository>, CommandError> {
+    use tauri::Manager;
+    blocking(move || {
+        let identities = app.state::<Storage>().get()?.git_setup()?.identities;
+        let home = app.path().home_dir().ok();
+        app.state::<Operations>()
+            .run(&id, |token| {
+                git::scan(folder.as_ref(), home.as_deref(), &identities, &token)
+            })
+            .map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn repository_problems(
+    app: tauri::AppHandle,
+) -> Result<Vec<RepositoryProblem>, CommandError> {
+    use tauri::Manager;
+    blocking(move || {
+        let setup = app.state::<Storage>().get()?.git_setup()?;
+        git::problems(&setup.repositories).map_err(Into::into)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn commit_authors(app: tauri::AppHandle) -> Result<Vec<Author>, CommandError> {
+    use tauri::Manager;
+    blocking(move || {
+        let setup = app.state::<Storage>().get()?.git_setup()?;
+        git::authors(&setup).map_err(Into::into)
+    })
+    .await
+}
+
 pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
@@ -158,7 +243,13 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
             run_probe,
             cancel,
             preferences,
-            save_preferences
+            save_preferences,
+            git_setup,
+            change_git_setup,
+            pick_folder,
+            scan_folder,
+            repository_problems,
+            commit_authors
         ])
 }
 

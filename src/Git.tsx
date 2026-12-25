@@ -434,7 +434,8 @@ function AddIdentity({
         e.preventDefault();
         if (pending || !valid) return;
         add(email, () => {
-          setEmail("");
+          // Keeps what was typed in the meantime.
+          setEmail((current) => (current === email ? "" : current));
           input.current?.focus();
         });
       }}

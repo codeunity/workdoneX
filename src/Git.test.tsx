@@ -391,6 +391,26 @@ it("accepts a suggested address without an @ but no other one", async () => {
   expect(document.activeElement).toBe(field);
 });
 
+it("keeps an address typed while another one is saved", async () => {
+  const { user, changeGitSetup } = open({ repositories: ["/code/app"], identities: [] });
+  const store = changeGitSetup.getMockImplementation()!;
+  let finish = () => {};
+  changeGitSetup.mockImplementationOnce(async (change) => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return store(change);
+  });
+  await openGitSettings(user);
+  const field = await screen.findByRole<HTMLInputElement>("combobox", { name: "Email address" });
+  await user.type(field, "anna@example.com{Enter}");
+  await user.clear(field);
+  await user.type(field, "ben@example.com");
+  // Closes the suggestions, which hide everything around them.
+  await user.tab();
+  finish();
+  await screen.findByRole("button", { name: "Remove anna@example.com" });
+  expect(field.value).toBe("ben@example.com");
+});
+
 it("does not suggest authors of a repository removed while they were loading", async () => {
   let finish = () => {};
   const commitAuthors = vi.fn<Commands["commitAuthors"]>(async () => []);

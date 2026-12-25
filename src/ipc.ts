@@ -29,8 +29,8 @@ export const commands = {
     unwrap(await wire.changeGitSetup({ track, untrack, addIdentities, removeIdentities })),
   pickFolder: async () => unwrap(await wire.pickFolder()),
   scanFolder: async (id: string, folder: string) => unwrap(await wire.scanFolder(id, folder)),
-  repositoryProblems: async () => unwrap(await wire.repositoryProblems()),
-  commitAuthors: async () => unwrap(await wire.commitAuthors()),
+  repositoryProblems: async (id: string) => unwrap(await wire.repositoryProblems(id)),
+  commitAuthors: async (id: string) => unwrap(await wire.commitAuthors(id)),
   version: () => wire.appVersion(),
   checkUpdate: async () => unwrap(await wire.checkUpdate()),
   installUpdate: async () => {

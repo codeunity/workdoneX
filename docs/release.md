@@ -28,8 +28,9 @@ Use an Apple Silicon Mac and a Windows x64 machine with the `gh` CLI signed in.
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` is set. Each run uploads to the same draft release. The second one
    adds `latest.json` when all files are there. If a run fails, run it again.
    On the Mac, allow the terminal to control Finder when asked. It lays out the DMG window.
-3. Wait for the message that the draft is complete. Then publish it on GitHub as a normal release,
-   not as a pre-release. Apps see the update from now on.
+3. Wait for the message that the draft is complete. Until then it is called "(incomplete)" and marked as
+   a pre-release, which installed apps ignore. Then publish it on GitHub as a normal release. Apps see the
+   update from now on.
 
 To build a version again before it is published, delete the draft if main has changed.
 Never replace files of a published release. Publish a new version instead.

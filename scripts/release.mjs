@@ -151,8 +151,10 @@ function release() {
 
   // The build takes minutes. Look again before changing the release.
   const before = draft();
-  if (!before)
-    gh("release", "create", tag, "--draft", "--target", commit, "--title", tag, "--notes", "");
+  // Installed apps ignore a pre-release, in case someone publishes the draft too early.
+  const incomplete = ["--draft", "--prerelease", "--title", tag + " (incomplete)"];
+  if (before) gh("release", "edit", tag, ...incomplete);
+  else gh("release", "create", tag, ...incomplete, "--target", commit, "--notes", "");
   // Remove old files first. An interrupted upload must not leave them next to new ones.
   for (const { name } of before ?? [])
     if (name === "latest.json" || name in target.files)
@@ -173,6 +175,7 @@ function release() {
   const path = join(dir, "latest.json");
   writeFileSync(path, JSON.stringify(manifest(version, signatures), null, 2) + "\n");
   gh("release", "upload", tag, path);
+  gh("release", "edit", tag, "--draft", "--prerelease=false", "--title", tag);
   console.log(`The ${tag} draft is complete. Publish it at https://github.com/${repo}/releases`);
 }
 

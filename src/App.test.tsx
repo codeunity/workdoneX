@@ -29,7 +29,8 @@ it("shows the newer database startup error instead of opening unusable settings"
       <App api={api} />
     </QueryClientProvider>,
   );
-  expect((await screen.findByRole("alert")).textContent).toContain("requires a newer version");
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("This database requires a newer version of workdoneX.");
   expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
 });
 
@@ -132,9 +133,25 @@ it("installs an update when the app cannot open its data", async () => {
     checkUpdate: async () => "0.2.0",
     installUpdate,
   });
-  expect((await screen.findByRole("alert")).textContent).toBe("Cannot access local data.");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Cannot access local data. Restart workdoneX to try again.",
+  );
   await user.click(await screen.findByRole("button", { name: "Update" }));
   await waitFor(() => expect(installUpdate).toHaveBeenCalledOnce());
+});
+
+it("keeps the startup error when the window is shown again", async () => {
+  const preferences = vi.fn<Commands["preferences"]>(async () => {
+    throw { code: "storage" };
+  });
+  const gitSetup = vi.fn<Commands["gitSetup"]>(mockCommands.gitSetup);
+  open({ preferences, gitSetup });
+  await screen.findByRole("alert");
+  const reads = gitSetup.mock.calls.length;
+  window.dispatchEvent(new Event("visibilitychange"));
+  // Other queries do read again.
+  await waitFor(() => expect(gitSetup.mock.calls.length).toBeGreaterThan(reads));
+  expect(preferences).toHaveBeenCalledOnce();
 });
 
 it("reports a failed check quietly and retries on request", async () => {

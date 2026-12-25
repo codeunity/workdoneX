@@ -29,6 +29,7 @@ const en = {
   search: "Search",
   none: "No matching settings",
   retry: "Retry",
+  restart: "Restart workdoneX to try again.",
   repos: {
     title: "Repositories",
     add: "Add repositories",
@@ -95,6 +96,7 @@ const de: typeof en = {
   search: "Suchen",
   none: "Keine passenden Einstellungen",
   retry: "Erneut versuchen",
+  restart: "Starte workdoneX neu, um es erneut zu versuchen.",
   repos: {
     title: "Repositorys",
     add: "Repositorys hinzufügen",

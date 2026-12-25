@@ -181,6 +181,8 @@ export function App({ api = commands }: { api?: Commands }) {
     queryFn: () => api.preferences(language),
     staleTime: Infinity,
     retry: false,
+    // The data is opened once per start. Reading it again would only blank the error.
+    refetchOnWindowFocus: false,
   });
   const save = useMutation({
     scope: { id: "settings" },
@@ -211,6 +213,7 @@ export function App({ api = commands }: { api?: Commands }) {
           <h1 className="text-[23px] font-[650] tracking-[-0.6px]">workdoneX</h1>
           <p className="mb-3 text-danger" role="alert">
             {t("errors." + errorCode(query.error))}
+            {errorCode(query.error) !== "newerDatabase" && ` ${t("restart")}`}
           </p>
           {/* An update may be the only way to repair this. */}
           <About api={api} update={appUpdate} prefs={{ language, date: "medium" }} />

@@ -28,9 +28,10 @@ const LOG: [&str; 5] = [
 ];
 const LAST_YEAR: &str = "--since=1.year";
 /// Changes nothing but the branches of the remotes. The user's settings could say otherwise.
-const FETCH: [&str; 8] = [
+const FETCH: [&str; 9] = [
     "fetch",
     "--all",
+    "--prune",
     "--no-tags",
     "--no-prune-tags",
     "--no-write-fetch-head",
@@ -306,16 +307,12 @@ fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
     let Some(config) = git(repository, &["config", "--list"])? else {
         return Ok(false);
     };
-    // Pruning deletes what is gone on the remote. If its branches are mapped to local ones, that would
-    // be the user's work.
-    let prune = if only_remote_branches(&config) {
-        "--prune"
-    } else {
-        "--no-prune"
-    };
+    // Some settings map a remote to local branches or tags. A fetch would replace or delete these.
+    if !only_remote_branches(&config) {
+        return Ok(false);
+    }
     let child = command("git", repository)
         .args(FETCH)
-        .arg(prune)
         .env_remove("GIT_ALLOW_PROTOCOL")
         // Nobody could answer a question.
         .envs([
@@ -458,11 +455,12 @@ fn with<'a>(args: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
 /// The output, or nothing when git reports a failure.
 fn git(repository: &Path, args: &[&str]) -> Result<Option<String>> {
     // Git would search the folders above. The ceiling below cannot stop it at names that contain a
-    // path separator. Bare repositories have no `.git` entry.
-    if ![".git", "HEAD"]
-        .iter()
-        .any(|name| repository.join(name).exists())
-    {
+    // path separator. In worktrees `.git` is a file, and bare repositories have none.
+    let found = repository.join(".git").is_file()
+        || [".git/HEAD", "HEAD"]
+            .iter()
+            .any(|name| repository.join(name).exists());
+    if !found {
         return Ok(None);
     }
     let output = run(command("git", repository).args(args))?;
@@ -920,22 +918,21 @@ mod tests {
     }
 
     #[test]
-    fn fetching_keeps_local_branches_that_a_remote_is_mapped_to() {
+    fn does_not_fetch_into_local_branches() {
         let f = Fixture::new();
-        f.repository("server", ANNA);
-        f.commit("server", "Anna <anna@example.com>", 2, 2);
-        f.clone("server", "app");
-        f.git("app", &["branch", "team/unpushed"]);
+        for (name, days) in [("server", 1), ("app", 0)] {
+            f.repository(name, ANNA);
+            f.commit(name, "Anna <anna@example.com>", days, days);
+            f.git(name, &["branch", "team/demo"]);
+        }
+        f.git("app", &["remote", "add", "origin", "../server"]);
         let mapping = "+refs/heads/team/*:refs/heads/team/*";
         f.git("app", &["config", "--add", "remote.origin.fetch", mapping]);
-        f.commit("server", "Anna <anna@example.com>", 1, 1);
+        let unpushed = f.git("app", &["rev-parse", "team/demo"]);
 
-        assert_eq!(f.fetch(&["app"]), [""; 0]);
-        assert_eq!(f.shown("app").len(), 2);
-        assert_eq!(
-            f.git("app", &["branch", "--list", "team/*"]),
-            "team/unpushed"
-        );
+        let failed = f.fetch(&["app"]);
+        assert_eq!(f.git("app", &["rev-parse", "team/demo"]), unpushed);
+        assert_eq!(failed, [f.text("app")]);
     }
 
     #[test]
@@ -951,7 +948,7 @@ mod tests {
         f.git("partly", &["remote", "add", "working", "../server"]);
         f.git(outer, &["remote", "add", "origin", "../server"]);
         let former = format!("{outer}/former");
-        std::fs::create_dir(f.path(&former)).unwrap();
+        std::fs::create_dir_all(f.path(&former).join(".git")).unwrap();
 
         let failed = f.fetch(&["local", "partly", &former]);
         assert_eq!(failed, [f.text(&former), f.text("partly")]);

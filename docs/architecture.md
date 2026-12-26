@@ -83,9 +83,9 @@ tooling, no CI workflows.
   hidden folders, `node_modules`, `dist`, `build` and the application data in the home folder.
 - Fetching uses the remotes, mappings and access that git already has, and never asks for a password. It
   updates the branches of the remotes and removes those that are gone there, so that after a squash merge only
-  the squash commit shows. Tags and `FETCH_HEAD` stay as they are, and git's automatic cleanup does not run. If
-  the user has mapped a remote to anything outside `refs/remotes`, such as local branches, git updates that too,
-  but nothing is removed.
+  the squash commit shows. Tags and `FETCH_HEAD` stay as they are, and git's automatic cleanup does not run.
+- If a remote is mapped to anything outside `refs/remotes`, such as local branches, the repository counts as
+  failed and is not touched. A fetch would replace or delete local work there.
 - Only the user starts a fetch. In the background it would weaken `git push --force-with-lease`, which compares
   with the branches that a fetch updates.
 - `refs/prefetch`, where git puts its own background fetches, does not help. A push does not update it, so

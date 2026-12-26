@@ -22,6 +22,8 @@ export const commands = {
 	pickFolder: (options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("pick_folder", undefined, options)),
 	scanFolder: (id: string, folder: string, options?: InvokeOptions) => typedError<FoundRepository_Serialize[], CommandError>(__TAURI_INVOKE("scan_folder", { id, folder }, options)),
 	repositoryProblems: (id: string, options?: InvokeOptions) => typedError<RepositoryProblem[], CommandError>(__TAURI_INVOKE("repository_problems", { id }, options)),
+	/** Returns the repositories that could not be fetched. */
+	fetchRepositories: (options?: InvokeOptions) => typedError<string[], CommandError>(__TAURI_INVOKE("fetch_repositories", undefined, options)),
 	commitAuthors: (id: string, options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", { id }, options)),
 	/** The user's commits of these local days (YYYY-MM-DD), the last one included. */
 	commits: (id: string, firstDay: string, lastDay: string, options?: InvokeOptions) => typedError<Commits, CommandError>(__TAURI_INVOKE("commits", { id, firstDay, lastDay }, options)),

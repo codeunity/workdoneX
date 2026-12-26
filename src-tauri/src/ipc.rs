@@ -235,6 +235,16 @@ async fn repository_problems(
     .await
 }
 
+/// Returns the repositories that could not be fetched.
+#[tauri::command]
+async fn fetch_repositories(app: tauri::AppHandle) -> Result<Vec<String>, CommandError> {
+    // The fixed ID refuses a second fetch while one is running, also after the page reloaded.
+    git_work(app, "fetch".to_owned(), |setup, token| {
+        git::fetch(&setup.repositories, token)
+    })
+    .await
+}
+
 #[tauri::command]
 async fn commit_authors(app: tauri::AppHandle, id: String) -> Result<Vec<Author>, CommandError> {
     git_work(app, id, |setup, token| git::authors(&setup, token)).await
@@ -270,6 +280,7 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
             pick_folder,
             scan_folder,
             repository_problems,
+            fetch_repositories,
             commit_authors,
             commits
         ])

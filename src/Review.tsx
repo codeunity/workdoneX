@@ -71,10 +71,15 @@ export function Review({
             focusableWhenDisabled
             onClick={() => fetch.mutate()}
           >
-            {t("commits.fetch")}
+            <span className="flex items-center gap-1.5">
+              <span className={fetch.isPending ? "motion-safe:animate-spin" : undefined}>
+                <Icon name="fetch" />
+              </span>
+              {t("commits.fetch")}
+            </span>
           </ActionButton>
         )}
-        <span role="status" className="self-center text-muted">
+        <span role="status" className="sr-only">
           {fetch.isPending && t("commits.fetching")}
         </span>
       </div>

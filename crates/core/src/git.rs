@@ -1,5 +1,5 @@
 //! Local git repositories and the addresses that mark a commit as the user's own.
-//! Only reads repositories and never contacts a remote.
+//! Everything but `fetch` only reads and never contacts a remote.
 use crate::{Error, Result, Stores, operations::CancellationToken, read_setting, write_setting};
 use rusqlite::TransactionBehavior;
 use serde::{Deserialize, Serialize};
@@ -7,8 +7,12 @@ use specta::Type;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
-    process::Command,
-    sync::atomic::{AtomicUsize, Ordering},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
+    time::Duration,
 };
 
 const SETTING: &str = "git";
@@ -23,6 +27,21 @@ const LOG: [&str; 5] = [
     "--remotes",
 ];
 const LAST_YEAR: &str = "--since=1.year";
+/// Changes nothing but the branches of the remotes. The user's settings could say otherwise.
+const FETCH: [&str; 9] = [
+    "fetch",
+    "--all",
+    "--prune",
+    "--no-tags",
+    "--no-prune-tags",
+    "--no-write-fetch-head",
+    "--no-recurse-submodules",
+    // On Windows git would wait for its cleanup, which can take longer than the limit.
+    "--no-auto-maintenance",
+    "--quiet",
+];
+/// Git waits forever for a server that stays silent.
+const FETCH_LIMIT: Duration = Duration::from_secs(120);
 
 /// What the user tracks: main checkouts by path and author addresses, both sorted.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -270,6 +289,70 @@ pub fn commits(
     })
 }
 
+/// Gets new commits from all remotes. Returns the repositories where that failed, at least in part.
+pub fn fetch(repositories: &BTreeSet<String>, token: &CancellationToken) -> Result<Vec<String>> {
+    let paths: Vec<_> = repositories.iter().collect();
+    let fetched = each(&paths, token, |path| {
+        fetch_remotes(Path::new(path), FETCH_LIMIT)
+    })?;
+    Ok(paths
+        .into_iter()
+        .zip(fetched)
+        .filter(|(_, fetched)| !fetched)
+        .map(|(path, _)| path.clone())
+        .collect())
+}
+
+fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
+    // If the repository is damaged, git may use one in a folder above. This looks only at the given one.
+    let bare = !repository.join(".git").exists();
+    let own = [
+        "rev-parse",
+        "--resolve-git-dir",
+        if bare { "." } else { ".git" },
+    ];
+    if git(repository, &own)?.is_none() {
+        return Ok(false);
+    }
+    let Some(config) = git(repository, &["config", "--list"])? else {
+        return Ok(false);
+    };
+    // Some settings map a remote to local branches or tags. A fetch would replace or delete these.
+    if !only_remote_branches(&config) {
+        return Ok(false);
+    }
+    let child = command("git", repository)
+        .args(FETCH)
+        .env_remove("GIT_ALLOW_PROTOCOL")
+        // Nobody could answer a question.
+        .envs([
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_ASKPASS", ""),
+            ("GCM_INTERACTIVE", "never"),
+            ("SSH_ASKPASS_REQUIRE", "never"),
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return Ok(false);
+    };
+    // At the limit git is left alone, not killed. It could leave a lock behind in the repository.
+    let (sender, ended) = mpsc::channel();
+    std::thread::spawn(move || sender.send(child.wait()));
+    Ok(matches!(ended.recv_timeout(limit), Ok(Ok(status)) if status.success()))
+}
+
+/// Whether fetching writes only below `refs/remotes`.
+fn only_remote_branches(config: &str) -> bool {
+    config
+        .lines()
+        .filter(|line| line.starts_with("remote."))
+        .filter_map(|line| line.split_once(".fetch=")?.1.split_once(':'))
+        .all(|(_, destination)| destination.starts_with("refs/remotes/"))
+}
+
 /// Days in this form sort by date.
 fn is_day(text: &str) -> bool {
     text.len() == 10
@@ -414,7 +497,13 @@ fn command(program: &str, repository: &Path) -> Command {
     for (name, _) in std::env::vars_os() {
         // Windows ignores the case of these names.
         let text = name.to_string_lossy().to_ascii_uppercase();
-        if text.starts_with("GIT_") && text != "GIT_CONFIG_GLOBAL" && text != "GIT_CONFIG_SYSTEM" {
+        // Certificates, ssh and configuration are the user's own.
+        let kept = text.starts_with("GIT_SSL_")
+            || matches!(
+                text.as_str(),
+                "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_SSH" | "GIT_SSH_COMMAND"
+            );
+        if text.starts_with("GIT_") && !kept {
             command.env_remove(&name);
         }
     }
@@ -471,7 +560,7 @@ fn each<T: Sync, R: Send>(
 mod tests {
     use super::*;
     use crate::operations::Operations;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     const ANNA: &str = "anna@example.com";
     const BEN: &str = "ben@example.com";
@@ -527,6 +616,28 @@ mod tests {
             let args = ["commit", "--quiet", "--allow-empty", "-m", "work", &author];
             self.git_at(name, author_days, commit_days, &args);
             self.git(name, &["log", "-1", "--date=short-local", "--format=%ad"])
+        }
+        fn clone(&self, from: &str, name: &str) {
+            let cloned = command("git", &self.path(""))
+                .env("GIT_ALLOW_PROTOCOL", "file")
+                .args(["clone", "--quiet", from, name])
+                .status()
+                .unwrap();
+            assert!(cloned.success());
+        }
+        /// The own commits that the app shows of this repository, oldest first.
+        fn shown(&self, name: &str) -> Vec<String> {
+            let setup = GitSetup {
+                repositories: [self.text(name)].into(),
+                identities: set(&[ANNA]),
+            };
+            let token = CancellationToken::default();
+            let found = commits(&setup, "2000-01-01", "9999-12-31", &token).unwrap();
+            found.commits.into_iter().map(|c| c.hash).collect()
+        }
+        fn fetch(&self, names: &[&str]) -> Vec<String> {
+            let repositories = names.iter().map(|name| self.text(name)).collect();
+            fetch(&repositories, &CancellationToken::default()).unwrap()
         }
         fn scan(&self, identities: &[&str]) -> Vec<FoundRepository> {
             let folder = self.path("");
@@ -761,12 +872,7 @@ mod tests {
         }
         std::fs::remove_file(f.path("broken/.git/HEAD")).unwrap();
         let day = f.commit("app", "Anna <anna@example.com>", 0, 0);
-        let cloned = command("git", &f.path(""))
-            .env("GIT_ALLOW_PROTOCOL", "file")
-            .args(["clone", "--quiet", "app", "clone"])
-            .status()
-            .unwrap();
-        assert!(cloned.success());
+        f.clone("app", "clone");
 
         let setup = GitSetup {
             repositories: ["app", "broken", "clone"].map(|name| f.text(name)).into(),
@@ -789,6 +895,99 @@ mod tests {
             commits(&setup, &day, &day, &CancellationToken::default()),
             Ok(expected)
         );
+    }
+
+    #[test]
+    fn fetching_changes_only_the_branches_of_the_remotes() {
+        let f = Fixture::new();
+        // The server is also the other computer, where the user goes on working.
+        f.repository("server", ANNA);
+        let work = |days| {
+            f.commit("server", "Anna <anna@example.com>", days, days);
+            f.git("server", &["rev-parse", "HEAD"])
+        };
+        let first = work(3);
+        f.git("server", &["checkout", "--quiet", "-b", "feature"]);
+        let deleted = work(2);
+        f.git("server", &["checkout", "--quiet", "-"]);
+        f.clone("server", "app");
+        f.git("app", &["tag", "mine"]);
+        f.git("app", &["config", "fetch.pruneTags", "true"]);
+        let fetch_head = f.path("app/.git/FETCH_HEAD");
+        std::fs::write(&fetch_head, "of the user").unwrap();
+        f.git("server", &["branch", "--quiet", "-D", "feature"]);
+        let new = work(1);
+        f.git("server", &["tag", "theirs"]);
+
+        assert_eq!(f.shown("app"), [first.clone(), deleted]);
+        assert_eq!(f.fetch(&["app"]), [""; 0]);
+        assert_eq!(f.shown("app"), [first, new]);
+        assert_eq!(f.git("app", &["tag"]), "mine");
+        assert_eq!(std::fs::read_to_string(fetch_head).unwrap(), "of the user");
+    }
+
+    #[test]
+    fn does_not_fetch_into_local_branches() {
+        let f = Fixture::new();
+        for (name, days) in [("server", 1), ("app", 0)] {
+            f.repository(name, ANNA);
+            f.commit(name, "Anna <anna@example.com>", days, days);
+            f.git(name, &["branch", "team/demo"]);
+        }
+        f.git("app", &["remote", "add", "origin", "../server"]);
+        let mapping = "+refs/heads/team/*:refs/heads/team/*";
+        f.git("app", &["config", "--add", "remote.origin.fetch", mapping]);
+        let unpushed = f.git("app", &["rev-parse", "team/demo"]);
+
+        let failed = f.fetch(&["app"]);
+        assert_eq!(f.git("app", &["rev-parse", "team/demo"]), unpushed);
+        assert_eq!(failed, [f.text("app")]);
+    }
+
+    #[test]
+    fn names_the_repositories_that_cannot_be_fetched() {
+        let f = Fixture::new();
+        // Git splits the folders it must not look above at this character.
+        let outer = if cfg!(windows) { "ou;ter" } else { "ou:ter" };
+        for name in ["server", "local", "partly"] {
+            f.repository(name, ANNA);
+        }
+        f.commit("server", "Anna <anna@example.com>", 0, 0);
+        f.git("partly", &["remote", "add", "broken", "../nowhere"]);
+        f.git("partly", &["remote", "add", "working", "../server"]);
+        let former = format!("{outer}/former");
+        std::fs::create_dir_all(f.path(&former).join(".git")).unwrap();
+        f.git(outer, &["init", "--quiet", "--bare", "--template="]);
+        f.git(outer, &["remote", "add", "origin", &f.text("server")]);
+        std::fs::write(f.path(&former).join(".git/HEAD"), "ref: refs/heads/main").unwrap();
+
+        let failed = f.fetch(&["local", "partly", &former]);
+        assert_eq!(failed, [f.text(&former), f.text("partly")]);
+        assert_eq!(f.shown("partly"), f.shown("server"));
+        assert_eq!(f.shown(outer), [""; 0]);
+    }
+
+    #[test]
+    fn gives_up_on_a_silent_server() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("git://{}/app", server.local_addr().unwrap());
+        f.git("app", &["remote", "add", "origin", &url]);
+        let (started, limit) = (Instant::now(), Duration::from_secs(1));
+        assert_eq!(fetch_remotes(&f.path("app"), limit), Ok(false));
+        assert!(
+            started.elapsed() >= limit,
+            "git did not wait for the server"
+        );
+        // Git ends without the server. Until then Windows does not remove the folder it runs in.
+        drop(server);
+        for _ in 0..100 {
+            if std::fs::remove_dir_all(f.path("app")).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
@@ -826,6 +1025,8 @@ mod tests {
                 let checked = problems(&setup.repositories, &token);
                 assert_eq!(checked, Err(Error::Cancelled));
                 assert_eq!(authors(&setup, &token), Err(Error::Cancelled));
+                let fetched = fetch(&setup.repositories, &token);
+                assert_eq!(fetched, Err(Error::Cancelled));
                 let read = commits(&setup, "2026-01-01", "2026-01-01", &token);
                 assert_eq!(read, Err(Error::Cancelled));
                 Ok(())

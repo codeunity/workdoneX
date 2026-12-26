@@ -14,7 +14,7 @@ claims were checked against the code and the installed CLIs.
 | UI | React 19, TypeScript, Vite, Tailwind 4, Base UI primitives (own styling), TanStack Query, react-i18next + Intl | cheap to moderate |
 | Timeline | SVG with HTML labels; lane layout as a pure function; Canvas only if measured | cheap |
 | Storage | Two SQLite databases: durable app-local data, and a rebuildable index/cache | moderate |
-| Git | installed git CLI, argument arrays, bounded concurrency, no network | cheap |
+| Git | installed git CLI, argument arrays, bounded concurrency, network only to fetch on request | cheap |
 | Releases | GitHub Releases, built and published locally, Tauri updater (`latest.json` with notes) | signing keys: one-way door |
 | Tooling | npm; oxfmt + oxlint (no ESLint/Prettier); rustfmt + clippy | cheap |
 | Dependencies | 7-day grace period before adopting a new package version (npm and Cargo), except security patches | cheap |
@@ -75,11 +75,23 @@ tooling, no CI workflows.
 
 ### Repositories
 
-- `crates/core/src/git.rs` runs the installed git and only reads. It removes inherited `GIT_` variables, so a
-  hook cannot redirect it, never looks above the repository, and blocks every transport, so git cannot
-  download anything.
+- `crates/core/src/git.rs` runs the installed git. It removes inherited `GIT_` variables, so a hook cannot
+  redirect it, but keeps those for the user's configuration files, ssh program and certificates. It never looks
+  above the repository. All calls but the fetch only read and block every transport, so git cannot download
+  anything.
 - A repository is stored by the path of its main checkout. The scan stops at a `.git` entry and skips links,
   hidden folders, `node_modules`, `dist`, `build` and the application data in the home folder.
+- Fetching uses the remotes, mappings and access that git already has, and never asks for a password. It
+  updates the branches of the remotes and removes those that are gone there, so that after a squash merge only
+  the squash commit shows. Tags and `FETCH_HEAD` stay as they are, and git's automatic cleanup does not run.
+- If a remote is mapped to anything outside `refs/remotes`, such as local branches, the repository counts as
+  failed and is not touched. A fetch would replace or delete local work there.
+- Only the user starts a fetch. In the background it would weaken `git push --force-with-lease`, which compares
+  with the branches that a fetch updates.
+- `refs/prefetch`, where git puts its own background fetches, does not help. A push does not update it, so
+  rebased commits would show twice.
+- After two minutes a fetch counts as failed, but git is not killed. It could leave a lock in the repository.
+  So it may still run when the user starts the next fetch.
 - The shell opens the folder picker. The webview has no dialog or file system permission.
 
 ### Commits

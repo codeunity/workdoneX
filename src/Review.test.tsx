@@ -177,7 +177,68 @@ it("goes on reading when a change leaves the setup as it was", async () => {
 it("says why there are no commits", async () => {
   const { commits } = open({ gitSetup: async () => ({ ...setup, identities: [] }) });
   await screen.findByText("Add your email address in Settings → Git to see your commits.");
+  expect(screen.queryByRole("button", { name: "Fetch all" })).toBeNull();
   expect(commits).not.toHaveBeenCalled();
+});
+
+it("fetches only on request and then shows the new commits", async () => {
+  let commits: typeof week = [];
+  let finish = () => {};
+  const fetchRepositories = vi.fn<Commands["fetchRepositories"]>(async () => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    commits = week.slice(1);
+    return [];
+  });
+  const { user } = open({ fetchRepositories, commits: async () => ({ commits, unreadable: [] }) });
+  await screen.findByText("No commits");
+  expect(fetchRepositories).not.toHaveBeenCalled();
+  const fetch = await button("Fetch all");
+  await user.click(fetch);
+  await screen.findByText("Fetching…");
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(fetch);
+  screen.getByText("No commits");
+  finish();
+  await screen.findByText("Cap retries");
+  await waitFor(() => expect(screen.queryByText("Fetching…")).toBeNull());
+  expect(fetchRepositories).toHaveBeenCalledOnce();
+});
+
+it("shows fetched commits even if the first reading began before", async () => {
+  const commits = vi.fn<Commands["commits"]>(async () => ({ commits: week, unreadable: [] }));
+  commits.mockReturnValueOnce(new Promise(() => {}));
+  const { user } = open({ commits });
+  await screen.findByText("Reading commits…");
+  await user.click(await button("Fetch all"));
+  await screen.findByText("Cap retries");
+  expect(commits).toHaveBeenCalledTimes(2);
+});
+
+it("names the repositories that could not be fetched until it works", async () => {
+  const fetchRepositories = vi.fn<Commands["fetchRepositories"]>(async () => []);
+  fetchRepositories.mockRejectedValueOnce({ code: "gitMissing" });
+  fetchRepositories.mockResolvedValueOnce(["/code/api", "/code/web", "/code/removed"]);
+  const { user } = open({
+    fetchRepositories,
+    commits: async () => ({ commits: week, unreadable: ["/code/web"] }),
+  });
+  const fetch = await button("Fetch all");
+  await user.click(fetch);
+  await screen.findByRole("alert");
+
+  await user.click(fetch);
+  await screen.findByText("Cannot be fetched: api");
+  screen.getByText("Cannot be read: web");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(screen.getByRole("combobox", { name: "Repositories" }));
+  await user.click(await screen.findByRole("option", { name: /copy/ }));
+  await waitFor(() => expect(screen.queryByText(/Cannot be fetched/)).toBeNull());
+  await user.click(screen.getByRole("option", { name: "All repositories" }));
+  await screen.findByText("Cannot be fetched: api");
+  await user.keyboard("{Escape}");
+
+  await user.click(fetch);
+  await waitFor(() => expect(screen.queryByText(/Cannot be fetched/)).toBeNull());
 });
 
 it("names the repositories that cannot be read", async () => {

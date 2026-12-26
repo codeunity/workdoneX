@@ -11,6 +11,7 @@ const paths = {
   git: "M7 8v8M7 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4m0 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4M17 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4m0 0c0 4-10 2-10 6",
   about: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 12v4m0-8v.3",
   update: "M12 4v11m-5-5 5 5 5-5M5 20h14",
+  fetch: "M20 12a8 8 0 1 1-2.3-5.7L20 8.5M20 4v4.5h-4.5",
   close: "M6 6l12 12M18 6 6 18",
   calendar,
   week: calendar + "M7 15h10",
@@ -50,7 +51,7 @@ export function ActionButton({
       className={`shrink-0 rounded-[7px] border px-2.5 py-1.5 text-[13px] aria-disabled:cursor-default aria-disabled:opacity-50 ${
         primary
           ? "border-transparent bg-accent font-medium text-canvas not-aria-disabled:enabled:hover:opacity-90"
-          : "border-line-strong hover:bg-tint"
+          : "border-line-strong not-aria-disabled:enabled:hover:bg-tint"
       }`}
     />
   );

@@ -33,6 +33,20 @@ export function useCommits(api: Commands, setup: GitSetup, firstDay: string, las
   });
 }
 
+/** Gets new commits from the remotes. The data names the repositories where that failed. */
+export function useFetch(api: Commands) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.fetchRepositories(),
+    onSuccess: async () => {
+      const commits = { queryKey: ["git", "commits"] };
+      // Stops a first reading that may miss the new commits. Invalidating alone would keep its result.
+      await client.cancelQueries(commits);
+      await client.invalidateQueries(commits);
+    },
+  });
+}
+
 /** All git queries but the commits. A new setup changes their key, which stops and restarts them. */
 const checks = {
   queryKey: ["git"],

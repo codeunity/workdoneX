@@ -304,9 +304,14 @@ pub fn fetch(repositories: &BTreeSet<String>, token: &CancellationToken) -> Resu
 }
 
 fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
-    // If the repository is damaged, git may find one in a folder above. Then this is not empty.
-    let below = git(repository, &["rev-parse", "--show-prefix"])?;
-    if below.is_none_or(|folder| !folder.trim().is_empty()) {
+    // If the repository is damaged, git may use one in a folder above. This looks only at the given one.
+    let bare = !repository.join(".git").exists();
+    let own = [
+        "rev-parse",
+        "--resolve-git-dir",
+        if bare { "." } else { ".git" },
+    ];
+    if git(repository, &own)?.is_none() {
         return Ok(false);
     }
     let Some(config) = git(repository, &["config", "--list"])? else {
@@ -944,15 +949,16 @@ mod tests {
         let f = Fixture::new();
         // Git splits the folders it must not look above at this character.
         let outer = if cfg!(windows) { "ou;ter" } else { "ou:ter" };
-        for name in ["server", "local", "partly", outer] {
+        for name in ["server", "local", "partly"] {
             f.repository(name, ANNA);
         }
         f.commit("server", "Anna <anna@example.com>", 0, 0);
         f.git("partly", &["remote", "add", "broken", "../nowhere"]);
         f.git("partly", &["remote", "add", "working", "../server"]);
-        f.git(outer, &["remote", "add", "origin", "../server"]);
         let former = format!("{outer}/former");
         std::fs::create_dir_all(f.path(&former).join(".git")).unwrap();
+        f.git(outer, &["init", "--quiet", "--bare", "--template="]);
+        f.git(outer, &["remote", "add", "origin", &f.text("server")]);
         std::fs::write(f.path(&former).join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
         let failed = f.fetch(&["local", "partly", &former]);

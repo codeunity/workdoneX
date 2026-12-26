@@ -177,7 +177,7 @@ it("goes on reading when a change leaves the setup as it was", async () => {
 it("says why there are no commits", async () => {
   const { commits } = open({ gitSetup: async () => ({ ...setup, identities: [] }) });
   await screen.findByText("Add your email address in Settings → Git to see your commits.");
-  expect(screen.queryByRole("button", { name: "Fetch" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Fetch all" })).toBeNull();
   expect(commits).not.toHaveBeenCalled();
 });
 
@@ -192,7 +192,7 @@ it("fetches only on request and then shows the new commits", async () => {
   const { user } = open({ fetchRepositories, commits: async () => ({ commits, unreadable: [] }) });
   await screen.findByText("No commits");
   expect(fetchRepositories).not.toHaveBeenCalled();
-  const fetch = await button("Fetch");
+  const fetch = await button("Fetch all");
   await user.click(fetch);
   await screen.findByText("Fetching…");
   await user.keyboard("{Enter}");
@@ -209,7 +209,7 @@ it("shows fetched commits even if the first reading began before", async () => {
   commits.mockReturnValueOnce(new Promise(() => {}));
   const { user } = open({ commits });
   await screen.findByText("Reading commits…");
-  await user.click(await button("Fetch"));
+  await user.click(await button("Fetch all"));
   await screen.findByText("Cap retries");
   expect(commits).toHaveBeenCalledTimes(2);
 });
@@ -222,7 +222,7 @@ it("names the repositories that could not be fetched until it works", async () =
     fetchRepositories,
     commits: async () => ({ commits: week, unreadable: ["/code/web"] }),
   });
-  const fetch = await button("Fetch");
+  const fetch = await button("Fetch all");
   await user.click(fetch);
   await screen.findByRole("alert");
 

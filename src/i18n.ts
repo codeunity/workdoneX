@@ -67,7 +67,7 @@ const en = {
     none: "No commits",
     noIdentities: "Add your email address in Settings → Git to see your commits.",
     unreadable: "Cannot be read: {{names}}",
-    fetch: "Fetch",
+    fetch: "Fetch all",
     fetching: "Fetching…",
     unfetched: "Cannot be fetched: {{names}}",
   },
@@ -147,7 +147,7 @@ const de: typeof en = {
     noIdentities:
       "Füge unter Einstellungen → Git deine E-Mail-Adresse hinzu, um deine Commits zu sehen.",
     unreadable: "Nicht lesbar: {{names}}",
-    fetch: "Abrufen",
+    fetch: "Alle abrufen",
     fetching: "Wird abgerufen…",
     unfetched: "Nicht abrufbar: {{names}}",
   },

@@ -50,7 +50,7 @@ export function ActionButton({
       className={`shrink-0 rounded-[7px] border px-2.5 py-1.5 text-[13px] aria-disabled:cursor-default aria-disabled:opacity-50 ${
         primary
           ? "border-transparent bg-accent font-medium text-canvas not-aria-disabled:enabled:hover:opacity-90"
-          : "border-line-strong hover:bg-tint"
+          : "border-line-strong not-aria-disabled:enabled:hover:bg-tint"
       }`}
     />
   );

@@ -490,10 +490,12 @@ fn command(program: &str, repository: &Path) -> Command {
     for (name, _) in std::env::vars_os() {
         // Windows ignores the case of these names.
         let text = name.to_string_lossy().to_ascii_uppercase();
-        let kept = matches!(
-            text.as_str(),
-            "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_SSH" | "GIT_SSH_COMMAND"
-        );
+        // Certificates, ssh and configuration are the user's own.
+        let kept = text.starts_with("GIT_SSL_")
+            || matches!(
+                text.as_str(),
+                "GIT_CONFIG_GLOBAL" | "GIT_CONFIG_SYSTEM" | "GIT_SSH" | "GIT_SSH_COMMAND"
+            );
         if text.starts_with("GIT_") && !kept {
             command.env_remove(&name);
         }
@@ -962,7 +964,7 @@ mod tests {
         let f = Fixture::new();
         f.repository("app", ANNA);
         let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/app", server.local_addr().unwrap());
+        let url = format!("git://{}/app", server.local_addr().unwrap());
         f.git("app", &["remote", "add", "origin", &url]);
         let (started, limit) = (Instant::now(), Duration::from_secs(1));
         assert_eq!(fetch_remotes(&f.path("app"), limit), Ok(false));
@@ -970,6 +972,14 @@ mod tests {
             started.elapsed() >= limit,
             "git did not wait for the server"
         );
+        // Git ends without the server. Until then Windows does not remove the folder it runs in.
+        drop(server);
+        for _ in 0..100 {
+            if std::fs::remove_dir_all(f.path("app")).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

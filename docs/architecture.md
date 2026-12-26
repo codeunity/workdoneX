@@ -76,8 +76,9 @@ tooling, no CI workflows.
 ### Repositories
 
 - `crates/core/src/git.rs` runs the installed git. It removes inherited `GIT_` variables, so a hook cannot
-  redirect it, and never looks above the repository. All calls but the fetch only read and block every
-  transport, so git cannot download anything.
+  redirect it, but keeps those for the user's configuration files, ssh program and certificates. It never looks
+  above the repository. All calls but the fetch only read and block every transport, so git cannot download
+  anything.
 - A repository is stored by the path of its main checkout. The scan stops at a `.git` entry and skips links,
   hidden folders, `node_modules`, `dist`, `build` and the application data in the home folder.
 - Fetching uses the remotes, mappings and access that git already has, and never asks for a password. It

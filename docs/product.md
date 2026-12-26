@@ -206,7 +206,8 @@ Git only, as the `workdone` CLI does it, with a better interface.
 - **Commits** of these identities for the chosen dates, read live from git, grouped by day and repository.
   Arrows step through the dates by day, week or month. The list can be limited to some repositories. A
   commit in several clones is shown once.
-- No network access to repositories and no sign-in.
+- **Fetching** on request, for commits pushed from another computer. It uses the access that git already has.
+  Nothing is fetched by itself, and there is no sign-in.
 
 ## Later
 

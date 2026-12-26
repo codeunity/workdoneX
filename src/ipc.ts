@@ -30,6 +30,7 @@ export const commands = {
   pickFolder: async () => unwrap(await wire.pickFolder()),
   scanFolder: async (id: string, folder: string) => unwrap(await wire.scanFolder(id, folder)),
   repositoryProblems: async (id: string) => unwrap(await wire.repositoryProblems(id)),
+  fetchRepositories: async () => unwrap(await wire.fetchRepositories()),
   commitAuthors: async (id: string) => unwrap(await wire.commitAuthors(id)),
   commits: async (id: string, firstDay: string, lastDay: string) =>
     unwrap(await wire.commits(id, firstDay, lastDay)),

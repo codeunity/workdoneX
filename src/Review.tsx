@@ -8,6 +8,7 @@ import {
   RepositoryName,
   repositoryName,
   useCommits,
+  useFetch,
   useGitSetup,
 } from "./Git";
 import type { Commands } from "./ipc";
@@ -31,9 +32,10 @@ export function Review({
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   const setup = useGitSetup(api);
+  const fetch = useFetch(api);
   const [selected, setSelected] = useState<string[]>([]);
   const [start, end] = range(scope, today);
-  const repositories = setup.data?.repositories ?? [];
+  const { repositories, identities } = setup.data ?? { repositories: [], identities: [] };
   // A selected repository may no longer be tracked.
   const filter = selected.filter((path) => repositories.includes(path));
   const step = (by: number) => setScope({ ...scope, offset: scope.offset + by });
@@ -63,6 +65,18 @@ export function Review({
         {repositories.length > 1 && (
           <RepositoryFilter repositories={repositories} selected={filter} onChange={setSelected} />
         )}
+        {repositories.length > 0 && identities.length > 0 && (
+          <ActionButton
+            disabled={fetch.isPending}
+            focusableWhenDisabled
+            onClick={() => fetch.mutate()}
+          >
+            {t("commits.fetch")}
+          </ActionButton>
+        )}
+        <span role="status" className="self-center text-muted">
+          {fetch.isPending && t("commits.fetching")}
+        </span>
       </div>
       {setup.data ? (
         <div className={repositories.length > 0 ? undefined : emptyStyle}>
@@ -73,6 +87,7 @@ export function Review({
                 prefs={prefs}
                 setup={setup.data}
                 filter={filter}
+                fetch={fetch}
                 firstDay={isoDay(start)}
                 lastDay={isoDay(end)}
               />
@@ -197,6 +212,7 @@ function CommitList({
   prefs,
   setup,
   filter,
+  fetch,
   firstDay,
   lastDay,
 }: {
@@ -204,6 +220,7 @@ function CommitList({
   prefs: Preferences;
   setup: GitSetup;
   filter: string[];
+  fetch: ReturnType<typeof useFetch>;
   firstDay: string;
   lastDay: string;
 }) {
@@ -231,6 +248,11 @@ function CommitList({
 
   const shown = (path: string) => filter.length === 0 || filter.includes(path);
   const unreadable = query.data.unreadable.filter(shown);
+  // Those that are gone or unreadable need no second mention.
+  const unfetched = (fetch.data ?? []).filter(
+    (path) => shown(path) && setup.repositories.includes(path) && !unreadable.includes(path),
+  );
+  const error = query.error ?? fetch.error;
   const commits = query.data.commits.flatMap((commit) => {
     // Clones share a commit. It appears once, under the first of them.
     const repository = commit.repositories.find(shown);
@@ -248,12 +270,18 @@ function CommitList({
   });
   return (
     <>
-      {(query.isError || unreadable.length > 0) && (
+      {(error || unreadable.length > 0 || unfetched.length > 0) && (
         <div className="mx-3 mt-5 text-[13px]">
-          {query.isError && <Alert error={query.error} />}
+          {error && <Alert error={error} />}
           {unreadable.length > 0 && (
             <p className="text-warn">
               {t("commits.unreadable", { names: unreadable.map(repositoryName).join(", ") })}
+            </p>
+          )}
+          {unfetched.length > 0 && (
+            // Offline these are all repositories.
+            <p role="status" className="truncate text-warn" title={unfetched.join("\n")}>
+              {t("commits.unfetched", { names: unfetched.map(repositoryName).join(", ") })}
             </p>
           )}
         </div>

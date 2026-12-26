@@ -304,6 +304,11 @@ pub fn fetch(repositories: &BTreeSet<String>, token: &CancellationToken) -> Resu
 }
 
 fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
+    // If the repository is damaged, git may find one in a folder above. Then this is not empty.
+    let below = git(repository, &["rev-parse", "--show-prefix"])?;
+    if below.is_none_or(|folder| !folder.trim().is_empty()) {
+        return Ok(false);
+    }
     let Some(config) = git(repository, &["config", "--list"])? else {
         return Ok(false);
     };
@@ -455,12 +460,11 @@ fn with<'a>(args: &[&'a str], more: &[&'a str]) -> Vec<&'a str> {
 /// The output, or nothing when git reports a failure.
 fn git(repository: &Path, args: &[&str]) -> Result<Option<String>> {
     // Git would search the folders above. The ceiling below cannot stop it at names that contain a
-    // path separator. In worktrees `.git` is a file, and bare repositories have none.
-    let found = repository.join(".git").is_file()
-        || [".git/HEAD", "HEAD"]
-            .iter()
-            .any(|name| repository.join(name).exists());
-    if !found {
+    // path separator. Bare repositories have no `.git` entry.
+    if ![".git", "HEAD"]
+        .iter()
+        .any(|name| repository.join(name).exists())
+    {
         return Ok(None);
     }
     let output = run(command("git", repository).args(args))?;
@@ -949,6 +953,7 @@ mod tests {
         f.git(outer, &["remote", "add", "origin", "../server"]);
         let former = format!("{outer}/former");
         std::fs::create_dir_all(f.path(&former).join(".git")).unwrap();
+        std::fs::write(f.path(&former).join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
         let failed = f.fetch(&["local", "partly", &former]);
         assert_eq!(failed, [f.text(&former), f.text("partly")]);

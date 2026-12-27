@@ -336,6 +336,8 @@ pub fn commit_details(
     }
     token.check()?;
     let repository = Path::new(repository);
+    // An ID may also stand for a file, whose content git would show.
+    let commit = format!("{hash}^{{commit}}");
     let shown = git(
         repository,
         &[
@@ -344,7 +346,7 @@ pub fn commit_details(
             "--encoding=UTF-8",
             "--no-show-signature",
             "--format=%an%x00%ae%x00%P%x00%b",
-            hash,
+            &commit,
         ],
     )?
     .ok_or(Error::Commit)?;
@@ -369,7 +371,7 @@ pub fn commit_details(
                 "--numstat",
                 "-M",
                 "--no-commit-id",
-                hash,
+                &commit,
             ],
         )?
         .map(|numstat| count(&numstat))
@@ -1110,11 +1112,10 @@ mod tests {
             f.git("server", &["add", "."]);
             f.git("server", &["commit", "--quiet", "-m", "work\n\nWhy"]);
         }
-        let url = format!("file://{}", f.text("server").replace('\\', "/"));
         let cloned = command("git", &f.path(""))
             .env("GIT_ALLOW_PROTOCOL", "file")
-            .args(["clone", "--quiet", "--no-checkout", "--filter=blob:none"])
-            .args([&url, "app"])
+            .args(["clone", "--quiet", "--no-local", "--no-checkout"])
+            .args(["--filter=blob:none", "server", "app"])
             .status()
             .unwrap();
         assert!(cloned.success());
@@ -1141,6 +1142,10 @@ mod tests {
             assert_eq!(read("app", hash), Err(Error::InvalidInput), "{hash}");
         }
         assert_eq!(read("app", &known), Err(Error::Commit));
+        // Looks like the details of a commit.
+        std::fs::write(f.path("app/file"), "name\0email\0\0secret").unwrap();
+        let file = f.git("app", &["hash-object", "-w", "file"]);
+        assert_eq!(read("app", &file), Err(Error::Commit));
     }
 
     #[test]

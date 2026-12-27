@@ -89,6 +89,8 @@ export function Review({
           <AddRepositories primary api={api} afterSave={heading}>
             {repositories.length > 0 && (
               <CommitList
+                // Other dates start with closed rows, also those that were read before.
+                key={`${isoDay(start)} ${isoDay(end)}`}
                 api={api}
                 prefs={prefs}
                 setup={setup.data}

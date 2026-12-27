@@ -263,6 +263,57 @@ it("says in one line why repositories were not fetched, with details in the tool
   ]);
 });
 
+it("reads the details of a commit once it is opened", async () => {
+  const commitDetails = vi.fn<Commands["commitDetails"]>(async () => ({
+    author: { name: "Anna Example", email: "Anna@Example.com" },
+    body: "  - three\n    are enough",
+    changes: { files: 1200, added: 34567, removed: 0 },
+  }));
+  const { user } = open({
+    commitDetails,
+    preferences: async () => ({ language: "de", scheme: "system", date: "medium", time: "24" }),
+  });
+  const row = await button("Details: Cap retries");
+  expect(commitDetails).not.toHaveBeenCalled();
+  row.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByText("Anna Example <Anna@Example.com>");
+  expect(commitDetails.mock.calls.map(([, ...commit]) => commit)).toEqual([
+    ["/code/api", "Cap retries"],
+  ]);
+  expect(screen.getByText(/are enough/).textContent).toBe("  - three\n    are enough");
+  for (const text of ["1.200 Dateien", "+34.567", "−0"]) screen.getByText(text);
+  expect(screen.getByTitle("Cap retries").textContent).toBe("Cap retrie");
+
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByText(/are enough/)).toBeNull());
+  await user.keyboard("{Enter}");
+  await screen.findByText(/are enough/);
+  expect(commitDetails).toHaveBeenCalledOnce();
+});
+
+it("shows no lines for a merge and a failure only in its own row", async () => {
+  const commitDetails = vi.fn<Commands["commitDetails"]>(async () => ({
+    author: { name: "Anna", email: "anna@example.com" },
+    body: "",
+    changes: null,
+  }));
+  commitDetails.mockRejectedValueOnce({ code: "commit" });
+  const { user } = open({ commitDetails });
+  const failing = await button("Details: Cap retries");
+  await user.click(failing);
+  expect((await screen.findByRole("alert")).textContent).toBe("The commit cannot be read.");
+  await user.click(await button("Details: Draw the chart"));
+  await screen.findByText("Anna <anna@example.com>");
+  expect(screen.queryByText(/files?$/)).toBeNull();
+  screen.getByRole("alert");
+
+  await user.click(failing);
+  await user.click(failing);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getAllByText("Anna <anna@example.com>")).toHaveLength(2);
+});
+
 it("names the repositories that cannot be read", async () => {
   open({ commits: async () => ({ commits: [], unreadable: ["/code/web"] }) });
   await screen.findByText("Cannot be read: web");

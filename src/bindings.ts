@@ -27,6 +27,8 @@ export const commands = {
 	commitAuthors: (id: string, options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", { id }, options)),
 	/** The user's commits of these local days (YYYY-MM-DD), the last one included. */
 	commits: (id: string, firstDay: string, lastDay: string, options?: InvokeOptions) => typedError<Commits, CommandError>(__TAURI_INVOKE("commits", { id, firstDay, lastDay }, options)),
+	/** What the list of commits leaves out. The repository must be a tracked one. */
+	commitDetails: (id: string, repository: string, hash: string, options?: InvokeOptions) => typedError<CommitDetails_Serialize, CommandError>(__TAURI_INVOKE("commit_details", { id, repository, hash }, options)),
 };
 
 /** Built-in Tauri events */
@@ -71,7 +73,14 @@ export type Author = {
 	email: string,
 };
 
-export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "gitMissing" } | { code: "folder" } | { code: "update" };
+export type Changes = {
+	files: number,
+	/**  Lines. Binary files have none. */
+	added: number,
+	removed: number,
+};
+
+export type CommandError = { code: "storage" } | { code: "newerDatabase" } | { code: "invalidInput" } | { code: "busy" } | { code: "cancelled" } | { code: "disconnected" } | { code: "gitMissing" } | { code: "folder" } | { code: "commit" } | { code: "update" };
 
 export type Commit = {
 	hash: string,
@@ -80,6 +89,26 @@ export type Commit = {
 	subject: string,
 	/**  All tracked repositories that have it, as clones share their commits. */
 	repositories: string[],
+};
+
+export type CommitDetails = CommitDetails_Serialize | CommitDetails_Deserialize;
+
+export type CommitDetails_Deserialize = {
+	/**  The author as recorded in the commit. */
+	author: Author,
+	/**  The message without its subject. */
+	body: string,
+	/**  Nothing for merges, and when git lacks the content of the files. */
+	changes?: Changes | null,
+};
+
+export type CommitDetails_Serialize = {
+	/**  The author as recorded in the commit. */
+	author: Author,
+	/**  The message without its subject. */
+	body: string,
+	/**  Nothing for merges, and when git lacks the content of the files. */
+	changes: Changes | null,
 };
 
 export type Commits = {

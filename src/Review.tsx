@@ -11,6 +11,7 @@ import {
   useFetch,
   useGitSetup,
 } from "./Git";
+import { CommitRow } from "./CommitRow";
 import type { Commands } from "./ipc";
 import { isoDay, range, type Scope } from "./scope";
 import { ActionButton, Icon, IconButton } from "./ui";
@@ -327,12 +328,13 @@ function CommitList({
               </h3>
               <ul className="divide-y divide-line border-t border-line">
                 {commits.map((commit) => (
-                  <li key={commit.hash} className="flex gap-3 px-[18px] py-2">
-                    <time dateTime={commit.time} className="w-16 shrink-0 text-muted tabular-nums">
-                      {timeFormat.format(new Date(commit.time))}
-                    </time>
-                    <span className="min-w-0 wrap-anywhere">{commit.subject}</span>
-                  </li>
+                  <CommitRow
+                    key={commit.hash}
+                    api={api}
+                    commit={commit}
+                    repository={path}
+                    time={timeFormat.format(new Date(commit.time))}
+                  />
                 ))}
               </ul>
             </section>

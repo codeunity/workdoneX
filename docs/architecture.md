@@ -60,7 +60,8 @@ tooling, no CI workflows.
   loses them. Manual wins; zero or several matching projects → Unassigned, with the reason kept.
 - Readers know their format only. They never assign projects or decide what is billed.
 - Git is read live, without an index: 61 repositories take about 1.5 s for a scan and 1 s for the commits of a
-  month, with 8 processes at once. Line counts (`--numstat`) would take 6 s, so they are not read.
+  month, with 8 processes at once. Line counts (`--numstat`) would take 6 s. So they are read, like the rest of
+  the message, only for a commit whose row is opened, which takes about 30 ms.
 - Later, with agent sessions: an incremental index, not read-on-demand. `~/.claude/projects` alone is ~1000
   files, ~2 GB.
 

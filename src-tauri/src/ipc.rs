@@ -2,7 +2,8 @@ use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use workdonex_core::{
     git::{
-        self, Author, Commits, FoundRepository, GitChange, GitSetup, RepositoryProblem, Unfetched,
+        self, Author, CommitDetails, Commits, FoundRepository, GitChange, GitSetup,
+        RepositoryProblem, Unfetched,
     },
     operations::{CancellationToken, Operations},
     preferences::{Language, Preferences},
@@ -19,6 +20,7 @@ enum CommandError {
     Disconnected,
     GitMissing,
     Folder,
+    Commit,
     Update,
 }
 
@@ -34,6 +36,7 @@ impl From<workdonex_core::Error> for CommandError {
             Error::Disconnected => Self::Disconnected,
             Error::GitMissing => Self::GitMissing,
             Error::Folder => Self::Folder,
+            Error::Commit => Self::Commit,
         }
     }
 }
@@ -266,6 +269,20 @@ async fn commits(
     .await
 }
 
+/// What the list of commits leaves out. The repository must be a tracked one.
+#[tauri::command]
+async fn commit_details(
+    app: tauri::AppHandle,
+    id: String,
+    repository: String,
+    hash: String,
+) -> Result<CommitDetails, CommandError> {
+    git_work(app, id, move |setup, token| {
+        git::commit_details(&setup, &repository, &hash, token)
+    })
+    .await
+}
+
 pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
@@ -284,7 +301,8 @@ pub fn commands() -> tauri_specta::Builder<tauri::Wry> {
             repository_problems,
             fetch_repositories,
             commit_authors,
-            commits
+            commits,
+            commit_details
         ])
 }
 

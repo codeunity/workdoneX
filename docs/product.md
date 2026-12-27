@@ -139,7 +139,7 @@ active, everything it offers is active; there are no feature switches.
   - project heading: color, name, and its actions;
   - each row: time, source icon, title, chevron. Nothing else: no project label, no status.
   - the chevron expands the row **inline** with details (source, repository/folder, duration, why it
-    belongs to the project, change assignment);
+    belongs to the project, change assignment; for a commit see "First release");
   - clicking an item in the timeline scrolls to and expands its row;
   - **Unassigned (n)** is the last group.
 - **Project heading actions**:
@@ -206,6 +206,8 @@ Git only, as the `workdone` CLI does it, with a better interface.
 - **Commits** of these identities for the chosen dates, read live from git, grouped by day and repository.
   Arrows step through the dates by day, week or month. The list can be limited to some repositories. A
   commit in several clones is shown once.
+- **Details** of a commit, inline below its row: the rest of the message, the author as recorded, the number of
+  files and of lines added and removed, the short hash. Merges show no lines, as most are the work of others.
 - **Fetching** on request, for commits pushed from another computer. It uses the access that git already has.
   Nothing is fetched by itself, and there is no sign-in.
 

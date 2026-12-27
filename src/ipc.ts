@@ -34,6 +34,8 @@ export const commands = {
   commitAuthors: async (id: string) => unwrap(await wire.commitAuthors(id)),
   commits: async (id: string, firstDay: string, lastDay: string) =>
     unwrap(await wire.commits(id, firstDay, lastDay)),
+  commitDetails: async (id: string, repository: string, hash: string) =>
+    unwrap(await wire.commitDetails(id, repository, hash)),
   version: () => wire.appVersion(),
   checkUpdate: async () => unwrap(await wire.checkUpdate()),
   installUpdate: async () => {

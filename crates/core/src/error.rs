@@ -11,6 +11,8 @@ pub enum Error {
     GitMissing,
     /// The folder to scan cannot be read.
     Folder,
+    /// Git cannot read this commit.
+    Commit,
 }
 
 impl From<rusqlite::Error> for Error {

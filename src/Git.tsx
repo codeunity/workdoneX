@@ -33,6 +33,20 @@ export function useCommits(api: Commands, setup: GitSetup, firstDay: string, las
   });
 }
 
+/** What the list leaves out of a commit. Read once, as a commit never changes. */
+export function useCommitDetails(api: Commands, repository: string, hash: string) {
+  return useQuery({
+    // Not below "git", as fetching or a new setup changes nothing here.
+    queryKey: ["commit", repository, hash],
+    queryFn: ({ signal }) =>
+      untilAborted(api, signal, (id) => api.commitDetails(id, repository, hash)),
+    staleTime: Infinity,
+    retry: false,
+    // After a failure it would read again and announce the error each time.
+    refetchOnWindowFocus: false,
+  });
+}
+
 /** Gets new commits from the remotes. The data says where that did not work and why. */
 export function useFetch(api: Commands) {
   const client = useQueryClient();

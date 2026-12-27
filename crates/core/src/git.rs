@@ -126,6 +126,24 @@ pub struct Commits {
     pub unreadable: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct CommitDetails {
+    /// The author as recorded in the commit.
+    pub author: Author,
+    /// The message without its subject.
+    pub body: String,
+    /// Nothing for merges, and when git lacks the content of the files.
+    pub changes: Option<Changes>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Type)]
+pub struct Changes {
+    pub files: u32,
+    /// Lines. Binary files have none.
+    pub added: u32,
+    pub removed: u32,
+}
+
 impl Stores {
     /// A malformed setup is an error. An empty one instead would be saved over the real one.
     pub fn git_setup(&self) -> Result<GitSetup> {
@@ -306,6 +324,79 @@ pub fn commits(
     })
 }
 
+/// What the list of commits leaves out, as counting lines takes too long for all of them.
+pub fn commit_details(
+    setup: &GitSetup,
+    repository: &str,
+    hash: &str,
+    token: &CancellationToken,
+) -> Result<CommitDetails> {
+    if !setup.repositories.contains(repository) || !is_hash(hash) {
+        return Err(Error::InvalidInput);
+    }
+    token.check()?;
+    let repository = Path::new(repository);
+    let shown = git(
+        repository,
+        &[
+            "show",
+            "--no-patch",
+            "--encoding=UTF-8",
+            "--no-show-signature",
+            "--format=%an%x00%ae%x00%P%x00%b",
+            hash,
+        ],
+    )?
+    .ok_or(Error::Commit)?;
+    let mut fields = shown.splitn(4, '\0');
+    let (Some(name), Some(email), Some(parents), Some(body)) =
+        (fields.next(), fields.next(), fields.next(), fields.next())
+    else {
+        return Err(Error::Commit);
+    };
+    token.check()?;
+    // The lines of a merge are mostly the work of others.
+    let changes = if parents.contains(' ') {
+        None
+    } else {
+        // Settings can make `git show` leave out files without a word.
+        git(
+            repository,
+            &[
+                "diff-tree",
+                "--root",
+                "-r",
+                "--numstat",
+                "-M",
+                "--no-commit-id",
+                hash,
+            ],
+        )?
+        .map(|numstat| count(&numstat))
+    };
+    Ok(CommitDetails {
+        author: Author {
+            name: name.to_owned(),
+            email: email.to_owned(),
+        },
+        // The first line may be indented.
+        body: body.trim_end().to_owned(),
+        changes,
+    })
+}
+
+/// Adds up lines such as `12\t3\tsrc/main.rs`. Binary files have dashes for numbers.
+fn count(numstat: &str) -> Changes {
+    let mut changes = Changes::default();
+    for line in numstat.lines() {
+        let mut numbers = line.split('\t').map(|field| field.parse().unwrap_or(0));
+        changes.files += 1;
+        changes.added += numbers.next().unwrap_or(0);
+        changes.removed += numbers.next().unwrap_or(0);
+    }
+    changes
+}
+
 /// Gets new commits from all remotes. Returns the repositories where that failed, at least in part.
 pub fn fetch(repositories: &BTreeSet<String>, token: &CancellationToken) -> Result<Vec<Unfetched>> {
     let paths: Vec<_> = repositories.iter().collect();
@@ -380,6 +471,11 @@ fn is_day(text: &str) -> bool {
             4 | 7 => byte == b'-',
             _ => byte.is_ascii_digit(),
         })
+}
+
+/// A full object ID, SHA-1 or SHA-256.
+fn is_hash(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 /// Folders with a `.git` entry. Does not look inside them.
@@ -664,6 +760,19 @@ mod tests {
             let found = commits(&setup, "2000-01-01", "9999-12-31", &token).unwrap();
             found.commits.into_iter().map(|c| c.hash).collect()
         }
+        fn details(&self, name: &str, revision: &str) -> Result<CommitDetails> {
+            let setup = GitSetup {
+                repositories: [self.text(name)].into(),
+                ..GitSetup::default()
+            };
+            let hash = self.git(name, &["rev-parse", revision]);
+            commit_details(
+                &setup,
+                &self.text(name),
+                &hash,
+                &CancellationToken::default(),
+            )
+        }
         fn fetch(&self, names: &[&str]) -> Vec<(String, FetchProblem)> {
             let repositories = names.iter().map(|name| self.text(name)).collect();
             let unfetched = fetch(&repositories, &CancellationToken::default()).unwrap();
@@ -928,6 +1037,113 @@ mod tests {
     }
 
     #[test]
+    fn details_show_the_author_and_the_message_without_its_subject() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.git("app", &["config", "log.showSignature", "true"]);
+        f.git("app", &["config", "log.mailmap", "true"]);
+        let mailmap = "Other <other@example.com> <Anna@Example.com>";
+        std::fs::write(f.path("app/.mailmap"), mailmap).unwrap();
+        let author = "--author=Zoë <Anna@Example.com>";
+        for (message, body) in [
+            ("Cap retries", ""),
+            (
+                "Cap retries\n\n  - three\n    are enough\n\nRefs: 7\n",
+                "  - three\n    are enough\n\nRefs: 7",
+            ),
+        ] {
+            let args = ["commit", "--quiet", "--allow-empty", author, "-m", message];
+            f.git("app", &args);
+            let expected = CommitDetails {
+                author: Author {
+                    name: "Zoë".to_owned(),
+                    email: "Anna@Example.com".to_owned(),
+                },
+                body: body.to_owned(),
+                changes: Some(Changes::default()),
+            };
+            assert_eq!(f.details("app", "HEAD"), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn details_count_files_and_lines_whatever_the_settings() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.git("app", &["config", "log.showRoot", "false"]);
+        f.git("app", &["config", "diff.renames", "false"]);
+        let commit = || {
+            f.git("app", &["add", "."]);
+            f.git("app", &["commit", "--quiet", "-m", "work"]);
+            f.details("app", "HEAD").unwrap().changes
+        };
+        let changes = |files, added, removed| {
+            Some(Changes {
+                files,
+                added,
+                removed,
+            })
+        };
+        std::fs::write(f.path("app/list"), "1\n2\n3\n4\n5\n6\n7\n8\n").unwrap();
+        std::fs::write(f.path("app/image"), "\0").unwrap();
+        assert_eq!(commit(), changes(2, 8, 0));
+        f.git("app", &["mv", "list", "Liste für später"]);
+        let moved = f.path("app/Liste für später");
+        std::fs::write(moved, "1\n2\n3\n4\n5\n6\n7\nacht\nneun\n").unwrap();
+        assert_eq!(commit(), changes(1, 2, 1));
+
+        // The merge brings in work that was counted where it was written.
+        f.git("app", &["checkout", "--quiet", "-b", "feature", "HEAD~1"]);
+        std::fs::write(f.path("app/feature"), "1\n").unwrap();
+        assert_eq!(commit(), changes(1, 1, 0));
+        f.git("app", &["merge", "--quiet", "--no-edit", "@{-1}"]);
+        assert_eq!(f.details("app", "HEAD").unwrap().changes, None);
+    }
+
+    #[test]
+    fn details_of_a_partial_clone_do_without_the_lines() {
+        let f = Fixture::new();
+        f.repository("server", ANNA);
+        f.git("server", &["config", "uploadpack.allowFilter", "true"]);
+        for text in ["old\n", "new\n"] {
+            std::fs::write(f.path("server/file"), text).unwrap();
+            f.git("server", &["add", "."]);
+            f.git("server", &["commit", "--quiet", "-m", "work\n\nWhy"]);
+        }
+        let url = format!("file://{}", f.text("server").replace('\\', "/"));
+        let cloned = command("git", &f.path(""))
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .args(["clone", "--quiet", "--no-checkout", "--filter=blob:none"])
+            .args([&url, "app"])
+            .status()
+            .unwrap();
+        assert!(cloned.success());
+        let details = f.details("app", "HEAD").unwrap();
+        assert_eq!((details.body.as_str(), details.changes), ("Why", None));
+    }
+
+    #[test]
+    fn details_need_a_tracked_repository_and_a_known_commit() {
+        let f = Fixture::new();
+        f.repository("app", ANNA);
+        f.repository("other", ANNA);
+        f.commit("other", "Anna <anna@example.com>", 0, 0);
+        let known = f.git("other", &["rev-parse", "HEAD"]);
+        let setup = GitSetup {
+            repositories: [f.text("app")].into(),
+            ..GitSetup::default()
+        };
+        let read = |name: &str, hash: &str| {
+            commit_details(&setup, &f.text(name), hash, &CancellationToken::default())
+        };
+        assert_eq!(read("other", &known), Err(Error::InvalidInput));
+        for hash in ["", "HEAD", &known[..10], &"-".repeat(40)] {
+            assert_eq!(read("app", hash), Err(Error::InvalidInput), "{hash}");
+        }
+        assert_eq!(read("app", &known), Err(Error::Commit));
+    }
+
+    #[test]
     fn fetching_changes_only_the_branches_of_the_remotes() {
         let f = Fixture::new();
         // The server is also the other computer, where the user goes on working.
@@ -1087,6 +1303,9 @@ mod tests {
                 assert_eq!(fetched, Err(Error::Cancelled));
                 let read = commits(&setup, "2026-01-01", "2026-01-01", &token);
                 assert_eq!(read, Err(Error::Cancelled));
+                let hash = "0".repeat(40);
+                let details = commit_details(&setup, &f.text("app"), &hash, &token);
+                assert_eq!(details, Err(Error::Cancelled));
                 Ok(())
             })
             .unwrap();

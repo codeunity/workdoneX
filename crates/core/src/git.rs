@@ -85,6 +85,23 @@ pub struct RepositoryProblem {
     pub problem: Problem,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FetchProblem {
+    /// A remote is mapped to something outside `refs/remotes`. Trying again does not help.
+    Refused,
+    /// Git took longer than the limit. It may still be running and even succeed.
+    TimedOut,
+    /// Git reported a failure, maybe only for some of the remotes, or the repository is damaged.
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+pub struct Unfetched {
+    pub path: String,
+    pub problem: FetchProblem,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 pub struct Author {
     pub name: String,
@@ -290,20 +307,19 @@ pub fn commits(
 }
 
 /// Gets new commits from all remotes. Returns the repositories where that failed, at least in part.
-pub fn fetch(repositories: &BTreeSet<String>, token: &CancellationToken) -> Result<Vec<String>> {
+pub fn fetch(repositories: &BTreeSet<String>, token: &CancellationToken) -> Result<Vec<Unfetched>> {
     let paths: Vec<_> = repositories.iter().collect();
     let fetched = each(&paths, token, |path| {
-        fetch_remotes(Path::new(path), FETCH_LIMIT)
+        let problem = fetch_remotes(Path::new(path), FETCH_LIMIT)?;
+        Ok(problem.map(|problem| Unfetched {
+            path: path.to_string(),
+            problem,
+        }))
     })?;
-    Ok(paths
-        .into_iter()
-        .zip(fetched)
-        .filter(|(_, fetched)| !fetched)
-        .map(|(path, _)| path.clone())
-        .collect())
+    Ok(fetched.into_iter().flatten().collect())
 }
 
-fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
+fn fetch_remotes(repository: &Path, limit: Duration) -> Result<Option<FetchProblem>> {
     // If the repository is damaged, git may use one in a folder above. This looks only at the given one.
     let bare = !repository.join(".git").exists();
     let own = [
@@ -312,14 +328,14 @@ fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
         if bare { "." } else { ".git" },
     ];
     if git(repository, &own)?.is_none() {
-        return Ok(false);
+        return Ok(Some(FetchProblem::Failed));
     }
     let Some(config) = git(repository, &["config", "--list"])? else {
-        return Ok(false);
+        return Ok(Some(FetchProblem::Failed));
     };
     // Some settings map a remote to local branches or tags. A fetch would replace or delete these.
     if !only_remote_branches(&config) {
-        return Ok(false);
+        return Ok(Some(FetchProblem::Refused));
     }
     let child = command("git", repository)
         .args(FETCH)
@@ -336,12 +352,16 @@ fn fetch_remotes(repository: &Path, limit: Duration) -> Result<bool> {
         .stderr(Stdio::null())
         .spawn();
     let Ok(mut child) = child else {
-        return Ok(false);
+        return Ok(Some(FetchProblem::Failed));
     };
     // At the limit git is left alone, not killed. It could leave a lock behind in the repository.
     let (sender, ended) = mpsc::channel();
     std::thread::spawn(move || sender.send(child.wait()));
-    Ok(matches!(ended.recv_timeout(limit), Ok(Ok(status)) if status.success()))
+    Ok(match ended.recv_timeout(limit) {
+        Ok(Ok(status)) if status.success() => None,
+        Err(mpsc::RecvTimeoutError::Timeout) => Some(FetchProblem::TimedOut),
+        _ => Some(FetchProblem::Failed),
+    })
 }
 
 /// Whether fetching writes only below `refs/remotes`.
@@ -625,6 +645,15 @@ mod tests {
                 .unwrap();
             assert!(cloned.success());
         }
+        /// Windows does not remove a folder while git runs in it.
+        fn remove_once_git_ends(&self, name: &str) {
+            for _ in 0..100 {
+                if std::fs::remove_dir_all(self.path(name)).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
         /// The own commits that the app shows of this repository, oldest first.
         fn shown(&self, name: &str) -> Vec<String> {
             let setup = GitSetup {
@@ -635,9 +664,10 @@ mod tests {
             let found = commits(&setup, "2000-01-01", "9999-12-31", &token).unwrap();
             found.commits.into_iter().map(|c| c.hash).collect()
         }
-        fn fetch(&self, names: &[&str]) -> Vec<String> {
+        fn fetch(&self, names: &[&str]) -> Vec<(String, FetchProblem)> {
             let repositories = names.iter().map(|name| self.text(name)).collect();
-            fetch(&repositories, &CancellationToken::default()).unwrap()
+            let unfetched = fetch(&repositories, &CancellationToken::default()).unwrap();
+            unfetched.into_iter().map(|u| (u.path, u.problem)).collect()
         }
         fn scan(&self, identities: &[&str]) -> Vec<FoundRepository> {
             let folder = self.path("");
@@ -920,7 +950,7 @@ mod tests {
         f.git("server", &["tag", "theirs"]);
 
         assert_eq!(f.shown("app"), [first.clone(), deleted]);
-        assert_eq!(f.fetch(&["app"]), [""; 0]);
+        assert_eq!(f.fetch(&["app"]), []);
         assert_eq!(f.shown("app"), [first, new]);
         assert_eq!(f.git("app", &["tag"]), "mine");
         assert_eq!(std::fs::read_to_string(fetch_head).unwrap(), "of the user");
@@ -939,9 +969,9 @@ mod tests {
         f.git("app", &["config", "--add", "remote.origin.fetch", mapping]);
         let unpushed = f.git("app", &["rev-parse", "team/demo"]);
 
-        let failed = f.fetch(&["app"]);
+        let unfetched = f.fetch(&["app"]);
         assert_eq!(f.git("app", &["rev-parse", "team/demo"]), unpushed);
-        assert_eq!(failed, [f.text("app")]);
+        assert_eq!(unfetched, [(f.text("app"), FetchProblem::Refused)]);
     }
 
     #[test]
@@ -961,8 +991,9 @@ mod tests {
         f.git(outer, &["remote", "add", "origin", &f.text("server")]);
         std::fs::write(f.path(&former).join(".git/HEAD"), "ref: refs/heads/main").unwrap();
 
-        let failed = f.fetch(&["local", "partly", &former]);
-        assert_eq!(failed, [f.text(&former), f.text("partly")]);
+        let unfetched = f.fetch(&["local", "partly", &former]);
+        let failed = [&former, "partly"].map(|name| (f.text(name), FetchProblem::Failed));
+        assert_eq!(unfetched, failed);
         assert_eq!(f.shown("partly"), f.shown("server"));
         assert_eq!(f.shown(outer), [""; 0]);
     }
@@ -975,19 +1006,46 @@ mod tests {
         let url = format!("git://{}/app", server.local_addr().unwrap());
         f.git("app", &["remote", "add", "origin", &url]);
         let (started, limit) = (Instant::now(), Duration::from_secs(1));
-        assert_eq!(fetch_remotes(&f.path("app"), limit), Ok(false));
+        assert_eq!(
+            fetch_remotes(&f.path("app"), limit),
+            Ok(Some(FetchProblem::TimedOut))
+        );
         assert!(
             started.elapsed() >= limit,
             "git did not wait for the server"
         );
-        // Git ends without the server. Until then Windows does not remove the folder it runs in.
+        // Git ends without the server.
         drop(server);
-        for _ in 0..100 {
-            if std::fs::remove_dir_all(f.path("app")).is_ok() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
+        f.remove_once_git_ends("app");
+    }
+
+    #[test]
+    fn a_fetch_past_the_limit_can_still_succeed() {
+        let f = Fixture::new();
+        f.repository("server", ANNA);
+        f.commit("server", "Anna <anna@example.com>", 1, 1);
+        f.clone("server", "app");
+        f.commit("server", "Anna <anna@example.com>", 0, 0);
+        let (old, new) = (f.shown("app"), f.shown("server"));
+        assert_ne!(old, new);
+        // Git runs this in a shell in the repository. The server answers once the file exists, or
+        // after a while, so that a failing test leaves nothing behind that runs forever.
+        let wait = "n=0; until [ -e answer ] || [ $n = 300 ]; do sleep 0.1; n=$((n+1)); done; \
+                    git upload-pack";
+        f.git("app", &["config", "remote.origin.uploadpack", wait]);
+
+        let outcome = fetch_remotes(&f.path("app"), Duration::from_millis(100));
+        std::fs::write(f.path("app/answer"), "").unwrap();
+        assert_eq!(outcome, Ok(Some(FetchProblem::TimedOut)));
+        let started = Instant::now();
+        while f.shown("app") != new {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "git was stopped"
+            );
+            std::thread::sleep(Duration::from_millis(50));
         }
+        f.remove_once_git_ends("app");
     }
 
     #[test]

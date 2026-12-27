@@ -69,7 +69,16 @@ const en = {
     unreadable: "Cannot be read: {{names}}",
     fetch: "Fetch all",
     fetching: "Fetching…",
-    unfetched: "Cannot be fetched: {{names}}",
+    unfetched: {
+      refused: "Fetch skipped: {{names}}",
+      timedOut: "Fetch not finished: {{names}}",
+      failed: "Fetch failed: {{names}}",
+    },
+    why: {
+      refused: "Skipped because a fetch mapping points outside refs/remotes/:",
+      timedOut: "Not finished after two minutes. Git may still be running:",
+      failed: "Fetch failed in whole or in part:",
+    },
   },
   errors: { ...errors.en, unknown: "Something went wrong." },
   update: {
@@ -149,7 +158,16 @@ const de: typeof en = {
     unreadable: "Nicht lesbar: {{names}}",
     fetch: "Alle abrufen",
     fetching: "Wird abgerufen…",
-    unfetched: "Nicht abrufbar: {{names}}",
+    unfetched: {
+      refused: "Abruf übersprungen: {{names}}",
+      timedOut: "Abruf nicht abgeschlossen: {{names}}",
+      failed: "Abruf fehlgeschlagen: {{names}}",
+    },
+    why: {
+      refused: "Übersprungen, weil eine Fetch-Zuordnung außerhalb von refs/remotes/ liegt:",
+      timedOut: "Nach zwei Minuten nicht abgeschlossen. Git läuft möglicherweise noch:",
+      failed: "Abruf ganz oder teilweise fehlgeschlagen:",
+    },
   },
   errors: { ...errors.de, unknown: "Ein Fehler ist aufgetreten." },
   update: {

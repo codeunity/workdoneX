@@ -1,7 +1,9 @@
 use serde::Serialize;
 use tauri::{State, ipc::Channel};
 use workdonex_core::{
-    git::{self, Author, Commits, FoundRepository, GitChange, GitSetup, RepositoryProblem},
+    git::{
+        self, Author, Commits, FoundRepository, GitChange, GitSetup, RepositoryProblem, Unfetched,
+    },
     operations::{CancellationToken, Operations},
     preferences::{Language, Preferences},
 };
@@ -235,9 +237,9 @@ async fn repository_problems(
     .await
 }
 
-/// Returns the repositories that could not be fetched.
+/// Returns the repositories that could not be fetched and why.
 #[tauri::command]
-async fn fetch_repositories(app: tauri::AppHandle) -> Result<Vec<String>, CommandError> {
+async fn fetch_repositories(app: tauri::AppHandle) -> Result<Vec<Unfetched>, CommandError> {
     // The fixed ID refuses a second fetch while one is running, also after the page reloaded.
     git_work(app, "fetch".to_owned(), |setup, token| {
         git::fetch(&setup.repositories, token)

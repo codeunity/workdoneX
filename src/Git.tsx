@@ -33,7 +33,7 @@ export function useCommits(api: Commands, setup: GitSetup, firstDay: string, las
   });
 }
 
-/** Gets new commits from the remotes. The data names the repositories where that failed. */
+/** Gets new commits from the remotes. The data says where that did not work and why. */
 export function useFetch(api: Commands) {
   const client = useQueryClient();
   return useMutation({

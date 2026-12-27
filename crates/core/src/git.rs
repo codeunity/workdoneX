@@ -92,7 +92,7 @@ pub enum FetchProblem {
     Refused,
     /// Git took longer than the limit. It may still be running and even succeed.
     TimedOut,
-    /// At least one remote could not be fetched, or the repository is damaged.
+    /// Git reported a failure, maybe only for some of the remotes, or the repository is damaged.
     Failed,
 }
 
@@ -645,6 +645,15 @@ mod tests {
                 .unwrap();
             assert!(cloned.success());
         }
+        /// Windows does not remove a folder while git runs in it.
+        fn remove_once_git_ends(&self, name: &str) {
+            for _ in 0..100 {
+                if std::fs::remove_dir_all(self.path(name)).is_ok() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
         /// The own commits that the app shows of this repository, oldest first.
         fn shown(&self, name: &str) -> Vec<String> {
             let setup = GitSetup {
@@ -1005,14 +1014,9 @@ mod tests {
             started.elapsed() >= limit,
             "git did not wait for the server"
         );
-        // Git ends without the server. Until then Windows does not remove the folder it runs in.
+        // Git ends without the server.
         drop(server);
-        for _ in 0..100 {
-            if std::fs::remove_dir_all(f.path("app")).is_ok() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        f.remove_once_git_ends("app");
     }
 
     #[test]
@@ -1022,27 +1026,26 @@ mod tests {
         f.commit("server", "Anna <anna@example.com>", 1, 1);
         f.clone("server", "app");
         f.commit("server", "Anna <anna@example.com>", 0, 0);
-        // The server answers only once this file exists. Git runs the line in a shell.
-        let answer = f.root.join("answer");
-        let file = answer.to_str().unwrap().replace('\\', "/");
-        let wait = format!("until [ -e '{file}' ]; do sleep 0.1; done; git upload-pack");
-        f.git("app", &["config", "remote.origin.uploadpack", &wait]);
+        let (old, new) = (f.shown("app"), f.shown("server"));
+        assert_ne!(old, new);
+        // Git runs this in a shell in the repository. The server answers once the file exists, or
+        // after a while, so that a failing test leaves nothing behind that runs forever.
+        let wait = "n=0; until [ -e answer ] || [ $n = 300 ]; do sleep 0.1; n=$((n+1)); done; \
+                    git upload-pack";
+        f.git("app", &["config", "remote.origin.uploadpack", wait]);
 
-        let limit = Duration::from_millis(100);
-        assert_eq!(
-            fetch_remotes(&f.path("app"), limit),
-            Ok(Some(FetchProblem::TimedOut))
-        );
-        assert_ne!(f.shown("app"), f.shown("server"));
-        std::fs::write(answer, "").unwrap();
+        let outcome = fetch_remotes(&f.path("app"), Duration::from_millis(100));
+        std::fs::write(f.path("app/answer"), "").unwrap();
+        assert_eq!(outcome, Ok(Some(FetchProblem::TimedOut)));
         let started = Instant::now();
-        while f.shown("app") != f.shown("server") {
+        while f.shown("app") != new {
             assert!(
                 started.elapsed() < Duration::from_secs(30),
                 "git was stopped"
             );
             std::thread::sleep(Duration::from_millis(50));
         }
+        f.remove_once_git_ends("app");
     }
 
     #[test]

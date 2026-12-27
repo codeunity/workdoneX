@@ -75,9 +75,9 @@ const en = {
       failed: "Fetch failed: {{names}}",
     },
     why: {
-      refused: "Skipped to protect local branches and tags, as a remote is mapped to them:",
+      refused: "Skipped because a fetch mapping points outside refs/remotes/:",
       timedOut: "Not finished after two minutes. Git may still be running:",
-      failed: "At least one remote could not be fetched:",
+      failed: "Fetch failed in whole or in part:",
     },
   },
   errors: { ...errors.en, unknown: "Something went wrong." },
@@ -164,10 +164,9 @@ const de: typeof en = {
       failed: "Abruf fehlgeschlagen: {{names}}",
     },
     why: {
-      refused:
-        "Zum Schutz lokaler Branches und Tags übersprungen, da ein Remote auf sie abgebildet ist:",
+      refused: "Übersprungen, weil eine Fetch-Zuordnung außerhalb von refs/remotes/ liegt:",
       timedOut: "Nach zwei Minuten nicht abgeschlossen. Git läuft möglicherweise noch:",
-      failed: "Mindestens ein Remote konnte nicht abgerufen werden:",
+      failed: "Abruf ganz oder teilweise fehlgeschlagen:",
     },
   },
   errors: { ...errors.de, unknown: "Ein Fehler ist aufgetreten." },

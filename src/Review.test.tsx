@@ -257,9 +257,9 @@ it("says in one line why repositories were not fetched, with details in the tool
     "Fetch skipped: api · Fetch not finished: web · Fetch failed: api",
   );
   expect(line.title.split("\n\n")).toEqual([
-    "Skipped to protect local branches and tags, as a remote is mapped to them:\n/copy/api",
+    "Skipped because a fetch mapping points outside refs/remotes/:\n/copy/api",
     "Not finished after two minutes. Git may still be running:\n/code/web",
-    "At least one remote could not be fetched:\n/code/api",
+    "Fetch failed in whole or in part:\n/code/api",
   ]);
 });
 

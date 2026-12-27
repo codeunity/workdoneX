@@ -96,7 +96,7 @@ export type FetchProblem =
 "refused" | 
 /**  Git took longer than the limit. It may still be running and even succeed. */
 "timedOut" | 
-/**  At least one remote could not be fetched, or the repository is damaged. */
+/**  Git reported a failure, maybe only for some of the remotes, or the repository is damaged. */
 "failed";
 
 export type FoundRepository = FoundRepository_Serialize | FoundRepository_Deserialize;

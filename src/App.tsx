@@ -72,10 +72,10 @@ function Settings({
       }}
     >
       <nav className="flex flex-col overflow-auto border-r border-line bg-rail p-[9px]">
-        <label className="mb-2.5 flex items-center gap-[9px] px-[9px] py-[7px] text-muted">
+        <label className="group mb-2.5 flex shrink-0 items-center gap-[11px] rounded-[7px] border border-line-strong bg-surface px-2.5 py-1.5 text-muted focus-within:border-accent">
           <Icon name="search" />
           <input
-            className="min-w-0 flex-1"
+            className="min-w-0 flex-1 text-ink outline-none"
             ref={input}
             type="search"
             value={search}
@@ -86,7 +86,7 @@ function Settings({
               if (e.key === "Enter" && visible[0]) setPage(visible[0]);
             }}
           />
-          <kbd>/</kbd>
+          <kbd className="group-focus-within:hidden">/</kbd>
         </label>
         <small className="mx-2.5 mt-[7px] mb-1.5 text-xs text-muted">
           {visible.length ? t("preferences") : t("none")}
@@ -97,70 +97,72 @@ function Settings({
           </NavButton>
         ))}
       </nav>
-      <article className="overflow-auto">
-        <header className="flex h-14 items-center gap-[9px] border-b border-line px-[26px] text-[13px]">
+      <article className="flex min-h-0 min-w-0 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-[9px] border-b border-line px-[26px] text-[13px]">
           {t("settings")} <span className="text-muted">/</span> {t(page)}
         </header>
-        <section className="mx-auto max-w-[904px] px-7 py-[26px]">
-          {saveError != null && (
-            <p className="mb-3 text-danger" role="alert">
-              {t("errors." + errorCode(saveError))}
-            </p>
-          )}
-          {page === "general" && (
-            <>
-              <h2 className="mx-3 mb-3 text-base font-semibold">{t("region")}</h2>
-              <div className="divide-y divide-line rounded-xl border border-edge">
-                {(["language", "date", "time"] as const).map((key) => (
-                  <label
-                    className="flex items-center justify-between gap-[9px] px-[18px] py-[15px] font-medium"
-                    key={key}
-                  >
-                    {t(key)}
-                    <select
-                      className="min-w-[130px] rounded-[7px] border border-line-strong bg-surface px-2.5 py-1.5 text-[13px]"
-                      value={prefs[key]}
-                      onChange={(e) => update({ ...prefs, [key]: e.target.value })}
+        <div className="min-h-0 flex-1 overflow-auto">
+          <section className="mx-auto max-w-[904px] px-7 py-[26px]">
+            {saveError != null && (
+              <p className="mb-3 text-danger" role="alert">
+                {t("errors." + errorCode(saveError))}
+              </p>
+            )}
+            {page === "general" && (
+              <>
+                <h2 className="mx-3 mb-3 text-base font-semibold">{t("region")}</h2>
+                <div className="divide-y divide-line rounded-xl border border-edge">
+                  {(["language", "date", "time"] as const).map((key) => (
+                    <label
+                      className="flex items-center justify-between gap-[9px] px-[18px] py-[15px] font-medium"
+                      key={key}
                     >
-                      {Object.entries(options[key]).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-            </>
-          )}
-          {page === "appearance" && (
-            <>
-              <h2 className="mx-3 mb-3 text-base font-semibold">{t("scheme")}</h2>
-              <div className="grid grid-cols-3 gap-3">
-                {schemes.map((s) => (
-                  <button
-                    key={s}
-                    className="flex min-w-0 flex-col items-center gap-[9px] rounded-xl border border-edge p-2 text-[13px] text-muted hover:bg-tint aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-[550] aria-pressed:text-ink"
-                    aria-pressed={prefs.scheme === s}
-                    onClick={() => update({ ...prefs, scheme: s })}
-                  >
-                    <span
-                      aria-hidden
-                      data-mode={s}
-                      className="scheme-preview flex aspect-[1.85] w-full overflow-hidden rounded-[7px] border border-edge"
+                      {t(key)}
+                      <select
+                        className="min-w-[130px] rounded-[7px] border border-line-strong bg-surface px-2.5 py-1.5 text-[13px]"
+                        value={prefs[key]}
+                        onChange={(e) => update({ ...prefs, [key]: e.target.value })}
+                      >
+                        {Object.entries(options[key]).map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              </>
+            )}
+            {page === "appearance" && (
+              <>
+                <h2 className="mx-3 mb-3 text-base font-semibold">{t("scheme")}</h2>
+                <div className="grid grid-cols-3 gap-3">
+                  {schemes.map((s) => (
+                    <button
+                      key={s}
+                      className="flex min-w-0 flex-col items-center gap-[9px] rounded-xl border border-edge p-2 text-[13px] text-muted hover:bg-tint aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-[550] aria-pressed:text-ink"
+                      aria-pressed={prefs.scheme === s}
+                      onClick={() => update({ ...prefs, scheme: s })}
                     >
-                      <i />
-                      <i />
-                    </span>
-                    {t(s)}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-          {page === "git" && <GitSettings api={api} />}
-          {page === "about" && <About api={api} update={appUpdate} prefs={prefs} />}
-        </section>
+                      <span
+                        aria-hidden
+                        data-mode={s}
+                        className="scheme-preview flex aspect-[1.85] w-full overflow-hidden rounded-[7px] border border-edge"
+                      >
+                        <i />
+                        <i />
+                      </span>
+                      {t(s)}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            {page === "git" && <GitSettings api={api} />}
+            {page === "about" && <About api={api} update={appUpdate} prefs={prefs} />}
+          </section>
+        </div>
       </article>
     </div>
   );

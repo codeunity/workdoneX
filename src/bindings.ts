@@ -22,8 +22,8 @@ export const commands = {
 	pickFolder: (options?: InvokeOptions) => typedError<string | null, CommandError>(__TAURI_INVOKE("pick_folder", undefined, options)),
 	scanFolder: (id: string, folder: string, options?: InvokeOptions) => typedError<FoundRepository_Serialize[], CommandError>(__TAURI_INVOKE("scan_folder", { id, folder }, options)),
 	repositoryProblems: (id: string, options?: InvokeOptions) => typedError<RepositoryProblem[], CommandError>(__TAURI_INVOKE("repository_problems", { id }, options)),
-	/** Returns the repositories that could not be fetched. */
-	fetchRepositories: (options?: InvokeOptions) => typedError<string[], CommandError>(__TAURI_INVOKE("fetch_repositories", undefined, options)),
+	/** Returns the repositories that could not be fetched and why. */
+	fetchRepositories: (options?: InvokeOptions) => typedError<Unfetched[], CommandError>(__TAURI_INVOKE("fetch_repositories", undefined, options)),
 	commitAuthors: (id: string, options?: InvokeOptions) => typedError<Author[], CommandError>(__TAURI_INVOKE("commit_authors", { id }, options)),
 	/** The user's commits of these local days (YYYY-MM-DD), the last one included. */
 	commits: (id: string, firstDay: string, lastDay: string, options?: InvokeOptions) => typedError<Commits, CommandError>(__TAURI_INVOKE("commits", { id, firstDay, lastDay }, options)),
@@ -91,6 +91,14 @@ export type Commits = {
 
 export type DateFormat = "medium" | "short";
 
+export type FetchProblem = 
+/**  A remote is mapped to something outside `refs/remotes`. Trying again does not help. */
+"refused" | 
+/**  Git took longer than the limit. It may still be running and even succeed. */
+"timedOut" | 
+/**  At least one remote could not be fetched, or the repository is damaged. */
+"failed";
+
 export type FoundRepository = FoundRepository_Serialize | FoundRepository_Deserialize;
 
 export type FoundRepository_Deserialize = {
@@ -150,6 +158,11 @@ export type RepositoryProblem = {
 export type Scheme = "system" | "light" | "dark";
 
 export type TimeFormat = "24" | "12";
+
+export type Unfetched = {
+	path: string,
+	problem: FetchProblem,
+};
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Combobox } from "@base-ui/react/combobox";
 import { useTranslation } from "react-i18next";
-import type { GitSetup, Preferences } from "./bindings";
+import type { FetchProblem, GitSetup, Preferences } from "./bindings";
 import {
   AddRepositories,
   Alert,
@@ -212,6 +212,9 @@ function groupBy<T>(items: T[], key: (item: T) => string) {
   return [...groups];
 }
 
+/** The many failures of a lost connection come last, so that they do not push the others out of view. */
+const fetchProblems: FetchProblem[] = ["refused", "timedOut", "failed"];
+
 function CommitList({
   api,
   prefs,
@@ -255,8 +258,12 @@ function CommitList({
   const unreadable = query.data.unreadable.filter(shown);
   // Those that are gone or unreadable need no second mention.
   const unfetched = (fetch.data ?? []).filter(
-    (path) => shown(path) && setup.repositories.includes(path) && !unreadable.includes(path),
+    ({ path }) => shown(path) && setup.repositories.includes(path) && !unreadable.includes(path),
   );
+  const unfetchedBy = fetchProblems.flatMap((problem) => {
+    const paths = unfetched.filter((entry) => entry.problem === problem).map(({ path }) => path);
+    return paths.length > 0 ? [{ problem, paths }] : [];
+  });
   const error = query.error ?? fetch.error;
   const commits = query.data.commits.flatMap((commit) => {
     // Clones share a commit. It appears once, under the first of them.
@@ -284,9 +291,21 @@ function CommitList({
             </p>
           )}
           {unfetched.length > 0 && (
-            // Offline these are all repositories.
-            <p role="status" className="truncate text-warn" title={unfetched.join("\n")}>
-              {t("commits.unfetched", { names: unfetched.map(repositoryName).join(", ") })}
+            // Offline these are all repositories. One line has to do, with the details in the tooltip.
+            <p
+              role="status"
+              className="truncate text-warn"
+              title={unfetchedBy
+                .map(({ problem, paths }) => [t(`commits.why.${problem}`), ...paths].join("\n"))
+                .join("\n\n")}
+            >
+              {unfetchedBy
+                .map(({ problem, paths }) =>
+                  t(`commits.unfetched.${problem}`, {
+                    names: paths.map(repositoryName).join(", "),
+                  }),
+                )
+                .join(" · ")}
             </p>
           )}
         </div>

@@ -217,7 +217,11 @@ it("shows fetched commits even if the first reading began before", async () => {
 it("names the repositories that could not be fetched until it works", async () => {
   const fetchRepositories = vi.fn<Commands["fetchRepositories"]>(async () => []);
   fetchRepositories.mockRejectedValueOnce({ code: "gitMissing" });
-  fetchRepositories.mockResolvedValueOnce(["/code/api", "/code/web", "/code/removed"]);
+  fetchRepositories.mockResolvedValueOnce([
+    { path: "/code/api", problem: "failed" },
+    { path: "/code/web", problem: "failed" },
+    { path: "/code/removed", problem: "failed" },
+  ]);
   const { user } = open({
     fetchRepositories,
     commits: async () => ({ commits: week, unreadable: ["/code/web"] }),
@@ -227,18 +231,36 @@ it("names the repositories that could not be fetched until it works", async () =
   await screen.findByRole("alert");
 
   await user.click(fetch);
-  await screen.findByText("Cannot be fetched: api");
+  await screen.findByText("Fetch failed: api");
   screen.getByText("Cannot be read: web");
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(screen.getByRole("combobox", { name: "Repositories" }));
   await user.click(await screen.findByRole("option", { name: /copy/ }));
-  await waitFor(() => expect(screen.queryByText(/Cannot be fetched/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Fetch failed/)).toBeNull());
   await user.click(screen.getByRole("option", { name: "All repositories" }));
-  await screen.findByText("Cannot be fetched: api");
+  await screen.findByText("Fetch failed: api");
   await user.keyboard("{Escape}");
 
   await user.click(fetch);
-  await waitFor(() => expect(screen.queryByText(/Cannot be fetched/)).toBeNull());
+  await waitFor(() => expect(screen.queryByText(/Fetch failed/)).toBeNull());
+});
+
+it("says in one line why repositories were not fetched, with details in the tooltip", async () => {
+  const fetchRepositories = vi.fn<Commands["fetchRepositories"]>(async () => [
+    { path: "/code/api", problem: "failed" },
+    { path: "/code/web", problem: "timedOut" },
+    { path: "/copy/api", problem: "refused" },
+  ]);
+  const { user } = open({ fetchRepositories });
+  await user.click(await button("Fetch all"));
+  const line = await screen.findByText(
+    "Fetch skipped: api · Fetch not finished: web · Fetch failed: api",
+  );
+  expect(line.title.split("\n\n")).toEqual([
+    "Skipped to protect local branches and tags, as a remote is mapped to them:\n/copy/api",
+    "Not finished after two minutes. Git may still be running:\n/code/web",
+    "At least one remote could not be fetched:\n/code/api",
+  ]);
 });
 
 it("names the repositories that cannot be read", async () => {

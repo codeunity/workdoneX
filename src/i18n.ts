@@ -69,7 +69,16 @@ const en = {
     unreadable: "Cannot be read: {{names}}",
     fetch: "Fetch all",
     fetching: "Fetching…",
-    unfetched: "Cannot be fetched: {{names}}",
+    unfetched: {
+      refused: "Fetch skipped: {{names}}",
+      timedOut: "Fetch not finished: {{names}}",
+      failed: "Fetch failed: {{names}}",
+    },
+    why: {
+      refused: "Skipped to protect local branches and tags, as a remote is mapped to them:",
+      timedOut: "Not finished after two minutes. Git may still be running:",
+      failed: "At least one remote could not be fetched:",
+    },
   },
   errors: { ...errors.en, unknown: "Something went wrong." },
   update: {
@@ -149,7 +158,17 @@ const de: typeof en = {
     unreadable: "Nicht lesbar: {{names}}",
     fetch: "Alle abrufen",
     fetching: "Wird abgerufen…",
-    unfetched: "Nicht abrufbar: {{names}}",
+    unfetched: {
+      refused: "Abruf übersprungen: {{names}}",
+      timedOut: "Abruf nicht abgeschlossen: {{names}}",
+      failed: "Abruf fehlgeschlagen: {{names}}",
+    },
+    why: {
+      refused:
+        "Zum Schutz lokaler Branches und Tags übersprungen, da ein Remote auf sie abgebildet ist:",
+      timedOut: "Nach zwei Minuten nicht abgeschlossen. Git läuft möglicherweise noch:",
+      failed: "Mindestens ein Remote konnte nicht abgerufen werden:",
+    },
   },
   errors: { ...errors.de, unknown: "Ein Fehler ist aufgetreten." },
   update: {

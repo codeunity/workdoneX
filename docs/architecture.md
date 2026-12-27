@@ -90,8 +90,14 @@ tooling, no CI workflows.
   with the branches that a fetch updates.
 - `refs/prefetch`, where git puts its own background fetches, does not help. A push does not update it, so
   rebased commits would show twice.
-- After two minutes a fetch counts as failed, but git is not killed. It could leave a lock in the repository.
-  So it may still run when the user starts the next fetch.
+- The core says why a repository was not fetched: refused because of such a mapping, not finished after two
+  minutes, or failed. The view shows this in one line and keeps the details in the tooltip.
+- After two minutes the app stops waiting, but git is not killed. It could leave a lock in the repository.
+  So "not finished" is final for the app, while git may still succeed. The commits show with the next reading.
+- The next fetch does not wait for such a leftover git, as one that hangs forever would block the repository.
+  So more than 8 can run, and a late one can bring back an older or deleted branch of a remote, or drop its
+  reflog. Another fetch normally corrects the branch. Like any fetch, a late one weakens
+  `git push --force-with-lease`.
 - The shell opens the folder picker. The webview has no dialog or file system permission.
 
 ### Commits

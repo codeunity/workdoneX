@@ -12,6 +12,7 @@ export const errors = {
     invalidInput: "Invalid input.",
     gitMissing: "Git was not found. Install it and try again.",
     folder: "The folder cannot be read.",
+    commit: "The commit cannot be read.",
     update: "The update failed.",
   },
   de: {
@@ -23,6 +24,7 @@ export const errors = {
     invalidInput: "Ungültige Eingabe.",
     gitMissing: "Git wurde nicht gefunden. Bitte installieren und erneut versuchen.",
     folder: "Der Ordner kann nicht gelesen werden.",
+    commit: "Der Commit kann nicht gelesen werden.",
     update: "Das Update ist fehlgeschlagen.",
   },
 } satisfies Record<"en" | "de", Record<Code, string>>;

@@ -18,6 +18,7 @@ const paths = {
   month: calendar + "M7 14h1m3 0h1m3 0h1M7 17h1m3 0h1",
   previous: "M15 6l-6 6 6 6",
   next: "M9 6l6 6-6 6",
+  up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
   check: "M5 12l5 5 9-10",
   search: "M16 16l5 5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0",

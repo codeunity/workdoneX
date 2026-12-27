@@ -17,17 +17,17 @@ const setup = {
   repositories: ["/code/api", "/code/web", "/copy/api"],
   identities: ["anna@example.com"],
 };
-const commit = (time: string, subject: string, ...repositories: string[]) => ({
-  hash: subject,
+const commit = (digit: string, time: string, subject: string, ...repositories: string[]) => ({
+  hash: digit.repeat(40),
   time,
   subject,
   repositories,
 });
 const week = [
-  commit("2026-01-06T09:05:00", "Read the meter", "/code/web"),
-  commit("2026-01-07T08:30:00", "Cap retries", "/code/api", "/copy/api"),
-  commit("2026-01-07T10:00:00", "Draw the chart", "/code/web"),
-  commit("2026-01-07T17:45:00", "Ignore duplicates", "/code/api"),
+  commit("a", "2026-01-06T09:05:00", "Read the meter", "/code/web"),
+  commit("b", "2026-01-07T08:30:00", "Cap retries", "/code/api", "/copy/api"),
+  commit("c", "2026-01-07T10:00:00", "Draw the chart", "/code/web"),
+  commit("d", "2026-01-07T17:45:00", "Ignore duplicates", "/code/api"),
 ];
 
 /** Opens the app on Wednesday, 7 January 2026. */
@@ -261,6 +261,72 @@ it("says in one line why repositories were not fetched, with details in the tool
     "Not finished after two minutes. Git may still be running:\n/code/web",
     "Fetch failed in whole or in part:\n/code/api",
   ]);
+});
+
+it("reads the details of a commit once it is opened", async () => {
+  const commitDetails = vi.fn<Commands["commitDetails"]>(async () => ({
+    author: { name: "Anna Example", email: "Anna@Example.com" },
+    body: "  - three\n    are enough",
+    changes: { files: 1200, added: 34567, removed: 0 },
+  }));
+  const { user } = open({
+    commitDetails,
+    preferences: async () => ({ language: "de", scheme: "system", date: "medium", time: "24" }),
+  });
+  const row = await button("Details: Cap retries");
+  expect(commitDetails).not.toHaveBeenCalled();
+  row.focus();
+  await user.keyboard("{Enter}");
+  await screen.findByText("Anna Example <Anna@Example.com>");
+  expect(commitDetails.mock.calls.map(([, ...commit]) => commit)).toEqual([
+    ["/code/api", "b".repeat(40)],
+  ]);
+  expect(screen.getByText(/are enough/).textContent).toBe("  - three\n    are enough");
+  for (const text of ["1.200 Dateien", "+34.567", "−0"]) screen.getByText(text);
+  expect(screen.getByTitle("b".repeat(40)).textContent).toBe("b".repeat(10));
+
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByText(/are enough/)).toBeNull());
+  await user.keyboard("{Enter}");
+  await screen.findByText(/are enough/);
+  expect(commitDetails).toHaveBeenCalledOnce();
+});
+
+it("keeps rows open after a fetch and closes them for other dates", async () => {
+  const { user, commits } = open();
+  const row = () => button("Details: Cap retries");
+  await row();
+  await user.click(await button("This week"));
+  await screen.findByText("Read the meter");
+  await user.click(await row());
+  await user.click(await button("Fetch all"));
+  await waitFor(() => expect(commits).toHaveBeenCalledTimes(3));
+  expect((await row()).getAttribute("aria-expanded")).toBe("true");
+  // These commits are known already and show at once.
+  await user.click(await button("Today"));
+  expect((await row()).getAttribute("aria-expanded")).toBe("false");
+});
+
+it("shows no lines for a merge and a failure only in its own row", async () => {
+  const commitDetails = vi.fn<Commands["commitDetails"]>(async () => ({
+    author: { name: "Anna", email: "anna@example.com" },
+    body: "",
+    changes: null,
+  }));
+  commitDetails.mockRejectedValueOnce({ code: "commit" });
+  const { user } = open({ commitDetails });
+  const failing = await button("Details: Cap retries");
+  await user.click(failing);
+  expect((await screen.findByRole("alert")).textContent).toBe("The commit cannot be read.");
+  await user.click(await button("Details: Draw the chart"));
+  await screen.findByText("Anna <anna@example.com>");
+  expect(screen.queryByText(/files?$/)).toBeNull();
+  screen.getByRole("alert");
+
+  await user.click(failing);
+  await user.click(failing);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getAllByText("Anna <anna@example.com>")).toHaveLength(2);
 });
 
 it("names the repositories that cannot be read", async () => {

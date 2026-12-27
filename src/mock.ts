@@ -19,6 +19,11 @@ export const mockCommands = {
   fetchRepositories: vi.fn<Commands["fetchRepositories"]>(async () => []),
   commitAuthors: vi.fn<Commands["commitAuthors"]>(async () => []),
   commits: vi.fn<Commands["commits"]>(async () => ({ commits: [], unreadable: [] })),
+  commitDetails: vi.fn<Commands["commitDetails"]>(async () => ({
+    author: { name: "Anna", email: "anna@example.com" },
+    body: "",
+    changes: null,
+  })),
   version: async () => "0.1.0",
   checkUpdate: vi.fn<Commands["checkUpdate"]>(async () => null),
   installUpdate: vi.fn<Commands["installUpdate"]>(async () => {}),
